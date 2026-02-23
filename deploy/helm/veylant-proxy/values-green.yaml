@@ -1,0 +1,8 @@
+# values-green.yaml — overrides for the green deployment slot.
+# Usage:
+#   helm upgrade --install veylant-proxy-green deploy/helm/veylant-proxy \
+#     -f deploy/helm/veylant-proxy/values-green.yaml \
+#     --set image.tag=<sha> --namespace veylant
+
+slot: green
+replicaCount: 2

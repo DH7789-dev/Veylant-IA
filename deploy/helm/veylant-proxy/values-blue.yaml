@@ -1,0 +1,8 @@
+# values-blue.yaml — overrides for the blue deployment slot.
+# Usage:
+#   helm upgrade --install veylant-proxy-blue deploy/helm/veylant-proxy \
+#     -f deploy/helm/veylant-proxy/values-blue.yaml \
+#     --set image.tag=<sha> --namespace veylant
+
+slot: blue
+replicaCount: 2

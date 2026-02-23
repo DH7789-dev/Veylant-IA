@@ -1,0 +1,6 @@
+email,first_name,last_name,department,role
+alice.martin@corp.example,Alice,Martin,HR,user
+bob.dupont@corp.example,Bob,Dupont,Finance,user
+carol.smith@corp.example,Carol,Smith,Engineering,manager
+david.leroy@corp.example,David,Leroy,Legal,auditor
+emma.garcia@corp.example,Emma,Garcia,HR,user
