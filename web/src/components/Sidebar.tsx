@@ -16,16 +16,16 @@ import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 
 const navItems = [
-  { to: "/", label: "Vue d'ensemble", icon: LayoutDashboard, end: true },
-  { to: "/playground", label: "Playground IA", icon: FlaskConical },
-  { to: "/policies", label: "Politiques", icon: Shield },
-  { to: "/users", label: "Utilisateurs", icon: Users },
-  { to: "/providers", label: "Fournisseurs", icon: Plug },
-  { to: "/security", label: "Sécurité", icon: ShieldAlert },
-  { to: "/costs", label: "Coûts", icon: TrendingUp },
-  { to: "/alerts", label: "Alertes Budget", icon: Bell },
-  { to: "/logs", label: "Journaux", icon: BookOpen },
-  { to: "/compliance", label: "Conformité", icon: FileCheck },
+  { to: "/dashboard", label: "Vue d'ensemble", icon: LayoutDashboard, end: true },
+  { to: "/dashboard/playground", label: "Playground IA", icon: FlaskConical },
+  { to: "/dashboard/policies", label: "Politiques", icon: Shield },
+  { to: "/dashboard/users", label: "Utilisateurs", icon: Users },
+  { to: "/dashboard/providers", label: "Fournisseurs", icon: Plug },
+  { to: "/dashboard/security", label: "Sécurité", icon: ShieldAlert },
+  { to: "/dashboard/costs", label: "Coûts", icon: TrendingUp },
+  { to: "/dashboard/alerts", label: "Alertes Budget", icon: Bell },
+  { to: "/dashboard/logs", label: "Journaux", icon: BookOpen },
+  { to: "/dashboard/compliance", label: "Conformité", icon: FileCheck },
 ];
 
 export function Sidebar() {

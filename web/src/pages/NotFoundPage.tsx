@@ -10,7 +10,7 @@ export function NotFoundPage() {
         La page que vous cherchez n&apos;existe pas.
       </p>
       <Button asChild className="mt-6">
-        <Link to="/">Retour à l&apos;accueil</Link>
+        <Link to="/dashboard">Retour au dashboard</Link>
       </Button>
     </div>
   );

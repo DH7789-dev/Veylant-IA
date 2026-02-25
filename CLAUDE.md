@@ -64,11 +64,15 @@ internal/            # All Go modules (see Architecture above for full list)
 gen/                 # Generated Go gRPC stubs (buf generate → never edit manually)
 services/pii/        # Python FastAPI + gRPC PII detection service
   gen/pii/v1/        # Generated Python proto stubs (run `make proto` first)
+  tests/             # pytest unit tests (test_regex.py, test_pipeline.py, test_pseudo.py)
 proto/pii/v1/        # gRPC .proto definitions
 migrations/          # golang-migrate SQL files (up/down pairs)
   clickhouse/        # ClickHouse DDL applied at startup via ApplyDDL()
 web/                 # React frontend (Vite, src/pages, src/components, src/api)
-deploy/              # Helm charts for Kubernetes
+test/                # Integration tests (test/integration/, //go:build integration) + k6 load tests (test/k6/)
+deploy/              # Helm, Kubernetes manifests, Terraform (EKS), Prometheus/Grafana, alertmanager
+  clickhouse/        # ClickHouse config overrides for Docker (e.g. listen-ipv4.xml — forces IPv4)
+docker-compose.yml   # Full local dev stack (9 services)
 config.yaml          # Local dev config (overridden by VEYLANT_* env vars)
 ```
 
@@ -114,7 +118,7 @@ go test -run TestName ./internal/module/
 
 **Run a single Python test:**
 ```bash
-pytest services/pii/test_file.py::test_function
+pytest services/pii/tests/test_file.py::test_function
 ```
 
 **Proto prerequisite:** Run `make proto` before starting the PII service if `gen/` or `services/pii/gen/` is missing — the service will start but reject all gRPC requests otherwise.
@@ -143,6 +147,8 @@ In production (`server.env=production`), any of the above causes a fatal startup
 
 **Immutable audit logs**: ClickHouse is append-only — no DELETE operations. Retention via TTL policies only. ClickHouse DDL is applied idempotently at startup from `migrations/clickhouse/`.
 
+**Proxy Docker image**: Uses `distroless/static` — no shell, no `wget`. `CMD-SHELL` health checks in docker-compose cannot work for the proxy container; dependents use `condition: service_started` instead.
+
 **Routing rule evaluation**: Rules are sorted ascending by `priority` (lower = evaluated first). All conditions within a rule are AND-joined. An empty `Conditions` slice is a catch-all. First match wins. Supported condition fields: `user.role`, `user.department`, `request.sensitivity`, `request.model`, `request.use_case`, `request.token_estimate`. Operators: `eq`, `neq`, `in`, `nin`, `gte`, `lte`, `contains`, `matches`.
 
 ## Conventions
@@ -161,7 +167,7 @@ In production (`server.env=production`), any of the above causes a fatal startup
 
 **OpenAPI docs**: Generated from swaggo annotations — never write API docs by hand.
 
-**Testing split**: 70% unit (`testing` + `testify` / `pytest`) · 20% integration (`testcontainers` for PG/ClickHouse/Redis) · 10% E2E (Playwright for UI). Tests are written in parallel with each module, not deferred.
+**Testing split**: 70% unit (`testing` + `testify` / `pytest`) · 20% integration (`testcontainers` for PG/ClickHouse/Redis, lives in `test/integration/`, requires `//go:build integration` tag) · 10% E2E (Playwright for UI). Tests are written in parallel with each module, not deferred.
 
 **CI coverage thresholds**: Go internal packages must maintain ≥80% coverage; Python PII service ≥75%. NER tests (`test_ner.py`) are excluded from CI because `fr_core_news_lg` (~600MB) is only available in the Docker build.
 

@@ -1,0 +1,4 @@
+<clickhouse>
+    <!-- Force IPv4 only — IPv6 is unavailable in this Docker environment -->
+    <listen_host>0.0.0.0</listen_host>
+</clickhouse>

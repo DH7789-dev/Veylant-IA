@@ -283,6 +283,7 @@ func main() {
 		r.Use(metrics.Middleware("openai"))
 	}
 
+	r.Get("/", health.LandingHandler)
 	r.Get("/healthz", health.Handler)
 
 	// OpenAPI documentation (E11-02).
