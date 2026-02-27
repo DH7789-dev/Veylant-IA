@@ -56,6 +56,8 @@ LLM Provider Adapters (OpenAI, Anthropic, Azure, Mistral, Ollama)
 
 **Frontend:** React 18 + TypeScript + Vite, shadcn/ui, recharts. Routes protected via OIDC (Keycloak); `web/src/auth/` manages the auth flow. API clients live in `web/src/api/`.
 
+**Documentation site** (`http://localhost:3000/docs`): public, no auth required. Root: `web/src/pages/docs/` — sections: getting-started, installation, api-reference (8 endpoints), guides (6), deployment (3), security (2), changelog. Layout components: `DocLayout.tsx` (sidebar + content + TOC), `DocSidebar.tsx` (with search), `DocBreadcrumbs.tsx`, `DocPagination.tsx`. Shared components: `components/CodeBlock.tsx`, `Callout.tsx`, `ApiEndpoint.tsx`, `ParamTable.tsx`, `TableOfContents.tsx`. Nav structure: `web/src/pages/docs/nav.ts`. Uses `@tailwindcss/typography` (added as devDependency) for prose rendering.
+
 ## Repository Structure
 
 ```
@@ -69,6 +71,7 @@ proto/pii/v1/        # gRPC .proto definitions
 migrations/          # golang-migrate SQL files (up/down pairs)
   clickhouse/        # ClickHouse DDL applied at startup via ApplyDDL()
 web/                 # React frontend (Vite, src/pages, src/components, src/api)
+  src/pages/docs/    # Public documentation site (no auth); nav.ts defines sidebar structure
 test/                # Integration tests (test/integration/, //go:build integration) + k6 load tests (test/k6/)
 deploy/              # Helm, Kubernetes manifests, Terraform (EKS), Prometheus/Grafana, alertmanager
   clickhouse/        # ClickHouse config overrides for Docker (e.g. listen-ipv4.xml — forces IPv4)

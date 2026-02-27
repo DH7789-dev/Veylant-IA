@@ -257,7 +257,7 @@ export function LandingPage() {
             <a href="#securite" style={{ color: muted, textDecoration: "none", fontSize: ".875rem", fontWeight: 500 }}>Sécurité</a>
             <a href="#personas" style={{ color: muted, textDecoration: "none", fontSize: ".875rem", fontWeight: 500 }}>Pour qui</a>
             <a href="http://localhost:8090/playground" style={{ color: muted, textDecoration: "none", fontSize: ".875rem", fontWeight: 500 }}>Playground</a>
-            <a href="http://localhost:8090/docs" style={{ color: muted, textDecoration: "none", fontSize: ".875rem", fontWeight: 500 }}>Docs</a>
+            <Link to="/docs" style={{ color: muted, textDecoration: "none", fontSize: ".875rem", fontWeight: 500 }}>Docs</Link>
             <Link
               to="/login"
               style={{
@@ -716,7 +716,7 @@ export function LandingPage() {
             <BtnOutline to="/login">
               Se connecter au dashboard
             </BtnOutline>
-            <BtnOutline href="http://localhost:8090/docs">
+            <BtnOutline to="/docs">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
               Documentation
             </BtnOutline>
@@ -741,15 +741,9 @@ export function LandingPage() {
             Veylant<span style={{ color: brandLight }}> IA</span>
           </Link>
           <div style={{ display: "flex", gap: "1.5rem" }}>
-            {[
-              { label: "Documentation", href: "http://localhost:8090/docs" },
-              { label: "Playground", href: "http://localhost:8090/playground" },
-              { label: "Contact", href: "mailto:demo@veylant.io" },
-            ].map((l) => (
-              <a key={l.label} href={l.href} style={{ fontSize: ".84rem", color: dim, textDecoration: "none" }}>
-                {l.label}
-              </a>
-            ))}
+            <Link to="/docs" style={{ fontSize: ".84rem", color: dim, textDecoration: "none" }}>Documentation</Link>
+            <a href="http://localhost:8090/playground" style={{ fontSize: ".84rem", color: dim, textDecoration: "none" }}>Playground</a>
+            <a href="mailto:demo@veylant.io" style={{ fontSize: ".84rem", color: dim, textDecoration: "none" }}>Contact</a>
           </div>
           <span style={{ fontSize: ".8rem", color: dim }}>© 2026 Veylant. Conçu pour l'entreprise européenne.</span>
         </div>
