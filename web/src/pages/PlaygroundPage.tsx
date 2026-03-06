@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { Send, FlaskConical, ShieldAlert } from "lucide-react";
+import { Send, FlaskConical, ShieldAlert, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,18 @@ const MODELS = [
 
 const DEBOUNCE_MS = 600;
 
+// Legend mapping — covers both Python PII service types and Go regex-local fallback types.
+const ENTITY_LEGEND: Record<string, string> = {
+  IBAN_CODE: "bg-red-100 text-red-800", IBAN: "bg-red-100 text-red-800",
+  CREDIT_CARD: "bg-red-100 text-red-800",
+  EMAIL_ADDRESS: "bg-orange-100 text-orange-800", EMAIL: "bg-orange-100 text-orange-800",
+  PHONE_NUMBER: "bg-purple-100 text-purple-800", PHONE_FR: "bg-purple-100 text-purple-800", PHONE_INTL: "bg-purple-100 text-purple-800",
+  PERSON: "bg-blue-100 text-blue-800", PER: "bg-blue-100 text-blue-800",
+  FR_SSN: "bg-rose-100 text-rose-800", FR_NIF: "bg-rose-100 text-rose-800",
+  LOCATION: "bg-green-100 text-green-800", LOC: "bg-green-100 text-green-800", GPE: "bg-green-100 text-green-800",
+  ORGANIZATION: "bg-teal-100 text-teal-800", ORG: "bg-teal-100 text-teal-800",
+};
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -36,37 +48,48 @@ export function PlaygroundPage() {
   const [model, setModel] = useState(MODELS[0].value);
   const [entities, setEntities] = useState<PiiEntity[]>([]);
   const [anonymized, setAnonymized] = useState("");
+  const [piiLayer, setPiiLayer] = useState<"service" | "regex" | "none">("none");
   const [aiResponse, setAiResponse] = useState("");
   const [isSending, setIsSending] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // ── PII mutation ──────────────────────────────────────────────────────────
+  // useMutation returns a new object every render; store it in a ref so that
+  // handleTextChange (empty deps) always calls the latest version without
+  // being recreated on every render (which would cancel the debounce).
   const piiMutation = usePiiAnalyze();
+  const piiMutationRef = useRef(piiMutation);
+  piiMutationRef.current = piiMutation;
 
-  // Debounced PII analysis on text change
-  const handleTextChange = useCallback(
-    (value: string) => {
-      setText(value);
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (!value.trim()) {
-        setEntities([]);
-        setAnonymized("");
-        return;
-      }
-      debounceRef.current = setTimeout(() => {
-        piiMutation.mutate(value, {
-          onSuccess: (result) => {
-            setEntities(result.entities);
-            setAnonymized(result.anonymized);
-          },
-          onError: () => {
-            setEntities([]);
-            setAnonymized(value);
-          },
-        });
-      }, DEBOUNCE_MS);
-    },
-    [piiMutation]
-  );
+  const handleTextChange = useCallback((value: string) => {
+    setText(value);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (!value.trim()) {
+      setEntities([]);
+      setAnonymized("");
+      setPiiLayer("none");
+      return;
+    }
+    debounceRef.current = setTimeout(() => {
+      piiMutationRef.current.mutate(value, {
+        onSuccess: (result) => {
+          setEntities(result.entities);
+          setAnonymized(result.anonymized);
+          const layer = result.entities.some((e) => e.layer === "regex-local")
+            ? "regex"
+            : result.entities.length > 0
+            ? "service"
+            : "none";
+          setPiiLayer(layer);
+        },
+        onError: () => {
+          setEntities([]);
+          setAnonymized(value);
+          setPiiLayer("none");
+        },
+      });
+    }, DEBOUNCE_MS);
+  }, []); // stable — uses ref internally
 
   useEffect(() => {
     return () => {
@@ -74,24 +97,20 @@ export function PlaygroundPage() {
     };
   }, []);
 
+  // ── LLM send ─────────────────────────────────────────────────────────────
   const handleSend = async () => {
     if (!text.trim() || isSending) return;
     setIsSending(true);
     setAiResponse("");
-
     try {
       const messages: ChatMessage[] = [{ role: "user", content: text }];
       const response = await apiFetch<{ choices: { message: { content: string } }[] }>(
         "/v1/chat/completions",
-        {
-          method: "POST",
-          body: JSON.stringify({ model, messages, stream: false }),
-        }
+        { method: "POST", body: JSON.stringify({ model, messages, stream: false }) }
       );
-      const content = response.choices?.[0]?.message?.content ?? "";
-      setAiResponse(content);
+      setAiResponse(response.choices?.[0]?.message?.content ?? "");
     } catch (err) {
-      setAiResponse(`Erreur: ${err instanceof Error ? err.message : "Requête échouée"}`);
+      setAiResponse(`Erreur : ${err instanceof Error ? err.message : "Requête échouée"}`);
     } finally {
       setIsSending(false);
     }
@@ -99,9 +118,11 @@ export function PlaygroundPage() {
 
   const piiCount = entities.length;
   const hasText = text.trim().length > 0;
+  const uniqueTypes = [...new Set(entities.map((e) => e.type))];
 
   return (
     <div className="space-y-4">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold flex items-center gap-2">
@@ -135,22 +156,29 @@ export function PlaygroundPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left: Input */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between min-h-[24px]">
             <label className="text-sm font-medium">Votre prompt</label>
-            {piiMutation.isPending && (
-              <span className="text-xs text-muted-foreground animate-pulse">Analyse PII…</span>
-            )}
-            {piiCount > 0 && (
-              <Badge variant="warning" className="gap-1">
-                <ShieldAlert className="h-3 w-3" />
-                {piiCount} donnée{piiCount > 1 ? "s" : ""} sensible{piiCount > 1 ? "s" : ""}
-              </Badge>
-            )}
+            <div className="flex items-center gap-2">
+              {piiMutation.isPending && (
+                <span className="text-xs text-muted-foreground animate-pulse">
+                  Analyse PII…
+                </span>
+              )}
+              {piiCount > 0 && (
+                <Badge
+                  className="gap-1 bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-100"
+                >
+                  <ShieldAlert className="h-3 w-3" />
+                  {piiCount} donnée{piiCount > 1 ? "s" : ""} sensible
+                  {piiCount > 1 ? "s" : ""}
+                </Badge>
+              )}
+            </div>
           </div>
           <Textarea
             value={text}
             onChange={(e) => handleTextChange(e.target.value)}
-            placeholder="Tapez votre prompt ici… Ex: Mon IBAN est FR7630006000011234567890189 et je m'appelle Jean Dupont."
+            placeholder="Tapez votre prompt ici… Ex : Mon IBAN est FR7630006000011234567890189 et je m'appelle Jean Dupont."
             className="min-h-[200px] font-mono text-sm resize-y"
           />
         </div>
@@ -159,8 +187,19 @@ export function PlaygroundPage() {
         <div className="space-y-3">
           {/* PII highlight panel */}
           <div>
-            <label className="text-sm font-medium">Analyse PII (temps réel)</label>
-            <div className="mt-1 min-h-[80px] rounded-md border bg-muted/30 p-3 text-sm leading-relaxed whitespace-pre-wrap">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm font-medium">Analyse PII (temps réel)</label>
+              {piiLayer === "regex" && (
+                <span className="flex items-center gap-1 text-xs text-amber-600">
+                  <AlertCircle className="h-3 w-3" />
+                  Détection locale (service PII non disponible)
+                </span>
+              )}
+              {piiLayer === "service" && (
+                <span className="text-xs text-green-600">Service PII actif</span>
+              )}
+            </div>
+            <div className="min-h-[200px] rounded-md border bg-muted/30 p-3 text-sm leading-relaxed whitespace-pre-wrap">
               {hasText ? (
                 <PiiHighlight text={text} entities={entities} />
               ) : (
@@ -207,26 +246,16 @@ export function PlaygroundPage() {
       {piiCount > 0 && (
         <div className="flex flex-wrap gap-2 pt-2 border-t">
           <span className="text-xs text-muted-foreground">Légende :</span>
-          {[...new Set(entities.map((e) => e.type))].map((type) => {
-            const colors: Record<string, string> = {
-              IBAN_CODE: "bg-red-100 text-red-800",
-              CREDIT_CARD: "bg-red-100 text-red-800",
-              EMAIL: "bg-orange-100 text-orange-800",
-              PHONE_NUMBER: "bg-purple-100 text-purple-800",
-              PERSON: "bg-blue-100 text-blue-800",
-              FR_SSN: "bg-rose-100 text-rose-800",
-              LOCATION: "bg-green-100 text-green-800",
-              ORGANIZATION: "bg-teal-100 text-teal-800",
-            };
-            return (
-              <span
-                key={type}
-                className={`text-xs px-2 py-0.5 rounded font-medium ${colors[type] ?? "bg-yellow-100 text-yellow-800"}`}
-              >
-                {type}
-              </span>
-            );
-          })}
+          {uniqueTypes.map((type) => (
+            <span
+              key={type}
+              className={`text-xs px-2 py-0.5 rounded font-medium ${
+                ENTITY_LEGEND[type] ?? "bg-yellow-100 text-yellow-800"
+              }`}
+            >
+              {type}
+            </span>
+          ))}
         </div>
       )}
     </div>

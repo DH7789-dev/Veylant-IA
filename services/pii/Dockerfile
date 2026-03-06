@@ -2,6 +2,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# gen/ must be in PYTHONPATH so grpc stubs can resolve 'from pii.v1 import ...'
+ENV PYTHONPATH=/app/gen
+
 # Install system dependencies for spaCy compilation
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \

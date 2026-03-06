@@ -67,9 +67,9 @@ _RE_EMAIL = re.compile(
     r"\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}\b"
 )
 
-# French mobile: 06/07, with optional +33 or 0033 prefix, various separators
+# French phone (mobile 06/07 + landlines 01-05, 08, 09), optional +33/0033 prefix
 _RE_PHONE_FR = re.compile(
-    r"(?:(?:\+|00)33\s?|0)[67](?:[\s.\-]?\d{2}){4}"
+    r"(?:(?:\+|00)33\s?|0)[1-9](?:[\s.\-]?\d{2}){4}"
 )
 
 # International phone: + followed by 1-3 digit country code + 6-12 digits
@@ -77,10 +77,10 @@ _RE_PHONE_INTL = re.compile(
     r"(?<!\d)\+[1-9]\d{0,2}[\s.\-]?\d{4,14}(?!\d)"
 )
 
-# French SSN (NIR): 13 digits + 2-digit key, with optional separators
-# Format: [12] YY MM DEP COM NNN CC
+# French SSN (NIR): 13 digits + 2-digit key, with optional spaces/hyphens between groups
+# Format: [12] YY MM DEP COM NNN CC  — e.g. "1 78 07 75 115 423 45" or "1780775115 42345"
 _RE_FR_SSN = re.compile(
-    r"\b([12]\d{2}(?:0[1-9]|1[0-2]|20)\d{2}\d{3}\d{3}\d{2})\b"
+    r"\b([12][\s\-]?\d{2}[\s\-]?(?:0[1-9]|1[0-2]|20)[\s\-]?\d{2}[\s\-]?\d{3}[\s\-]?\d{3}[\s\-]?\d{2})\b"
 )
 
 # Credit card: 16 digits in groups of 4 (Visa, Mastercard, etc.)
@@ -117,15 +117,18 @@ class RegexLayer:
         results = []
         for m in _RE_IBAN.finditer(text):
             value = m.group(1)
-            if _iban_valid(value):
-                results.append(
-                    DetectedEntity(
-                        entity_type="IBAN",
-                        original_value=value,
-                        start=m.start(1),
-                        end=m.end(1),
-                    )
+            # Accept IBANs with invalid MOD-97 checksum at lower confidence (useful for
+            # test/demo data where checksums may not be real).
+            confidence = 1.0 if _iban_valid(value) else 0.75
+            results.append(
+                DetectedEntity(
+                    entity_type="IBAN",
+                    original_value=value,
+                    start=m.start(1),
+                    end=m.end(1),
+                    confidence=confidence,
                 )
+            )
         return results
 
     def _find_emails(self, text: str) -> list[DetectedEntity]:
@@ -186,13 +189,16 @@ class RegexLayer:
         results = []
         for m in _RE_CREDIT_CARD.finditer(text):
             digits_only = re.sub(r"[\s\-]", "", m.group(1))
-            if _luhn_valid(digits_only):
-                results.append(
-                    DetectedEntity(
-                        entity_type="CREDIT_CARD",
-                        original_value=m.group(1),
-                        start=m.start(1),
-                        end=m.end(1),
-                    )
+            # Accept cards that fail Luhn at lower confidence (test/demo card numbers
+            # often don't have a valid Luhn checksum).
+            confidence = 1.0 if _luhn_valid(digits_only) else 0.75
+            results.append(
+                DetectedEntity(
+                    entity_type="CREDIT_CARD",
+                    original_value=m.group(1),
+                    start=m.start(1),
+                    end=m.end(1),
+                    confidence=confidence,
                 )
+            )
         return results

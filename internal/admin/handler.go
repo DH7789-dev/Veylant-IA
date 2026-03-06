@@ -17,6 +17,7 @@ import (
 	"github.com/veylant/ia-gateway/internal/apierror"
 	"github.com/veylant/ia-gateway/internal/auditlog"
 	"github.com/veylant/ia-gateway/internal/circuitbreaker"
+	"github.com/veylant/ia-gateway/internal/crypto"
 	"github.com/veylant/ia-gateway/internal/flags"
 	"github.com/veylant/ia-gateway/internal/middleware"
 	"github.com/veylant/ia-gateway/internal/ratelimit"
@@ -33,15 +34,17 @@ type ProviderRouter interface {
 // read-only access to audit logs and cost aggregations, user management,
 // provider circuit breaker status, rate limit configuration, and feature flags.
 type Handler struct {
-	store       routing.RuleStore
-	cache       *routing.RuleCache
-	auditLogger auditlog.Logger      // nil = logs/costs endpoints return 501
-	db          *sql.DB              // nil = users endpoints return 501
-	router      ProviderRouter       // nil = providers/status returns 501
-	rateLimiter *ratelimit.Limiter   // nil = rate-limits endpoints return 501
-	rlStore     *ratelimit.Store     // nil if db is nil
-	flagStore   flags.FlagStore      // nil = flags endpoints return 501
-	logger      *zap.Logger
+	store         routing.RuleStore
+	cache         *routing.RuleCache
+	auditLogger   auditlog.Logger         // nil = logs/costs endpoints return 501
+	db            *sql.DB                 // nil = users endpoints return 501
+	router        ProviderRouter          // nil = providers/status returns 501
+	adapterRouter ProviderAdapterRouter   // nil = provider CRUD hot-reload disabled
+	encryptor     *crypto.Encryptor       // nil = API keys stored in plaintext (dev only)
+	rateLimiter   *ratelimit.Limiter      // nil = rate-limits endpoints return 501
+	rlStore       *ratelimit.Store        // nil if db is nil
+	flagStore     flags.FlagStore         // nil = flags endpoints return 501
+	logger        *zap.Logger
 }
 
 // New creates a Handler.
@@ -65,6 +68,16 @@ func (h *Handler) WithDB(db *sql.DB) *Handler {
 // WithRouter adds provider router for circuit breaker status.
 func (h *Handler) WithRouter(r ProviderRouter) *Handler {
 	h.router = r
+	// If the router also supports adapter hot-reload, wire it up.
+	if ar, ok := r.(ProviderAdapterRouter); ok {
+		h.adapterRouter = ar
+	}
+	return h
+}
+
+// WithEncryptor adds an AES-256-GCM encryptor for provider API key storage.
+func (h *Handler) WithEncryptor(enc *crypto.Encryptor) *Handler {
+	h.encryptor = enc
 	return h
 }
 
@@ -107,6 +120,13 @@ func (h *Handler) Routes(r chi.Router) {
 
 	// Provider circuit breaker status (E2-09 / E2-10).
 	r.Get("/providers/status", h.getProviderStatus)
+
+	// Provider config CRUD — stored in database, API keys encrypted at rest.
+	r.Get("/providers", h.listProviderConfigs)
+	r.Post("/providers", h.createProviderConfig)
+	r.Put("/providers/{id}", h.updateProviderConfig)
+	r.Delete("/providers/{id}", h.deleteProviderConfig)
+	r.Post("/providers/{id}/test", h.testProviderConfig)
 
 	// Rate limit configuration (E10-09).
 	r.Get("/rate-limits", h.listRateLimits)

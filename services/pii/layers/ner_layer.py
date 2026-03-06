@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from layers.regex_layer import DetectedEntity
 
 if TYPE_CHECKING:
-    from presidio_analyzer import AnalyzerEngine
+    from presidio_analyzer import AnalyzerEngine  # noqa: F401 — type hint only
 
 logger = logging.getLogger(__name__)
 
@@ -95,15 +95,25 @@ class NERLayer:
 
     def _build_analyzer(self) -> "AnalyzerEngine":
         from presidio_analyzer import AnalyzerEngine
-        from presidio_analyzer.nlp_engine import NlpEngineProvider
+        from presidio_analyzer.nlp_engine import NerModelConfiguration, SpacyNlpEngine
 
-        configuration = {
-            "nlp_engine_name": "spacy",
-            "models": [
+        # The default NerModelConfiguration incorrectly places 'ORG' and 'ORGANIZATION'
+        # in labels_to_ignore, which prevents ORGANIZATION entities from being returned.
+        # We build a custom configuration that keeps those labels.
+        default_cfg = NerModelConfiguration()
+        custom_labels_to_ignore = default_cfg.labels_to_ignore - {"ORG", "ORGANIZATION"}
+
+        ner_config = NerModelConfiguration(
+            model_to_presidio_entity_mapping=default_cfg.model_to_presidio_entity_mapping,
+            low_score_entity_names=default_cfg.low_score_entity_names,
+            labels_to_ignore=custom_labels_to_ignore,
+        )
+
+        nlp_engine = SpacyNlpEngine(
+            models=[
                 {"lang_code": "fr", "model_name": self._fr_model},
                 {"lang_code": "en", "model_name": self._en_model},
             ],
-        }
-        provider = NlpEngineProvider(nlp_configuration=configuration)
-        nlp_engine = provider.create_engine()
+            ner_model_configuration=ner_config,
+        )
         return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["fr", "en"])

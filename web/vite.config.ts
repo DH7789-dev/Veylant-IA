@@ -13,7 +13,7 @@ export default defineConfig({
     port: 3000,
     proxy: {
       "/v1": {
-        target: "http://localhost:8090",
+        target: process.env.VITE_PROXY_TARGET ?? "http://localhost:8090",
         changeOrigin: true,
       },
     },

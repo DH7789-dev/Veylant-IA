@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/veylant/ia-gateway/internal/apierror"
 	"github.com/veylant/ia-gateway/internal/middleware"
@@ -32,6 +33,7 @@ type createUserRequest struct {
 	Department string `json:"department"`
 	Role       string `json:"role"`
 	IsActive   *bool  `json:"is_active"`
+	Password   string `json:"password"` // optional; bcrypt-hashed before storage
 }
 
 // userStore wraps a *sql.DB to perform user CRUD operations.
@@ -77,27 +79,38 @@ func (s *userStore) get(id, tenantID string) (*User, error) {
 	return &u, err
 }
 
-func (s *userStore) create(u User) (*User, error) {
+func (s *userStore) create(u User, passwordHash string) (*User, error) {
 	var created User
 	err := s.db.QueryRow(
-		`INSERT INTO users (tenant_id, email, name, department, role, is_active)
-		 VALUES ($1,$2,$3,$4,$5,$6)
+		`INSERT INTO users (tenant_id, email, name, department, role, is_active, password_hash)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7)
 		 RETURNING id, tenant_id, email, name, COALESCE(department,''), role, is_active, created_at, updated_at`,
-		u.TenantID, u.Email, u.Name, u.Department, u.Role, u.IsActive,
+		u.TenantID, u.Email, u.Name, u.Department, u.Role, u.IsActive, passwordHash,
 	).Scan(&created.ID, &created.TenantID, &created.Email, &created.Name, &created.Department,
 		&created.Role, &created.IsActive, &created.CreatedAt, &created.UpdatedAt)
 	return &created, err
 }
 
-func (s *userStore) update(u User) (*User, error) {
+func (s *userStore) update(u User, passwordHash string) (*User, error) {
 	var updated User
-	err := s.db.QueryRow(
-		`UPDATE users SET email=$1, name=$2, department=$3, role=$4, is_active=$5, updated_at=NOW()
-		 WHERE id=$6 AND tenant_id=$7
-		 RETURNING id, tenant_id, email, name, COALESCE(department,''), role, is_active, created_at, updated_at`,
-		u.Email, u.Name, u.Department, u.Role, u.IsActive, u.ID, u.TenantID,
-	).Scan(&updated.ID, &updated.TenantID, &updated.Email, &updated.Name, &updated.Department,
-		&updated.Role, &updated.IsActive, &updated.CreatedAt, &updated.UpdatedAt)
+	var err error
+	if passwordHash != "" {
+		err = s.db.QueryRow(
+			`UPDATE users SET email=$1, name=$2, department=$3, role=$4, is_active=$5, password_hash=$6, updated_at=NOW()
+			 WHERE id=$7 AND tenant_id=$8
+			 RETURNING id, tenant_id, email, name, COALESCE(department,''), role, is_active, created_at, updated_at`,
+			u.Email, u.Name, u.Department, u.Role, u.IsActive, passwordHash, u.ID, u.TenantID,
+		).Scan(&updated.ID, &updated.TenantID, &updated.Email, &updated.Name, &updated.Department,
+			&updated.Role, &updated.IsActive, &updated.CreatedAt, &updated.UpdatedAt)
+	} else {
+		err = s.db.QueryRow(
+			`UPDATE users SET email=$1, name=$2, department=$3, role=$4, is_active=$5, updated_at=NOW()
+			 WHERE id=$6 AND tenant_id=$7
+			 RETURNING id, tenant_id, email, name, COALESCE(department,''), role, is_active, created_at, updated_at`,
+			u.Email, u.Name, u.Department, u.Role, u.IsActive, u.ID, u.TenantID,
+		).Scan(&updated.ID, &updated.TenantID, &updated.Email, &updated.Name, &updated.Department,
+			&updated.Role, &updated.IsActive, &updated.CreatedAt, &updated.UpdatedAt)
+	}
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -173,6 +186,16 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		isActive = *req.IsActive
 	}
 
+	passwordHash := ""
+	if req.Password != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		if err != nil {
+			apierror.WriteError(w, apierror.NewUpstreamError("failed to hash password"))
+			return
+		}
+		passwordHash = string(hash)
+	}
+
 	us := newUserStore(h.db, h.logger)
 	created, err := us.create(User{
 		TenantID:   tenantID,
@@ -181,7 +204,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		Department: req.Department,
 		Role:       role,
 		IsActive:   isActive,
-	})
+	}, passwordHash)
 	if err != nil {
 		apierror.WriteError(w, apierror.NewUpstreamError("failed to create user: "+err.Error()))
 		return
@@ -233,6 +256,16 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		isActive = *req.IsActive
 	}
 
+	passwordHash := ""
+	if req.Password != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		if err != nil {
+			apierror.WriteError(w, apierror.NewUpstreamError("failed to hash password"))
+			return
+		}
+		passwordHash = string(hash)
+	}
+
 	us := newUserStore(h.db, h.logger)
 	updated, err := us.update(User{
 		ID:         id,
@@ -242,7 +275,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		Department: req.Department,
 		Role:       req.Role,
 		IsActive:   isActive,
-	})
+	}, passwordHash)
 	if err != nil {
 		apierror.WriteError(w, apierror.NewUpstreamError(err.Error()))
 		return

@@ -64,30 +64,6 @@ services:
         hard: 262144
 
   # ─────────────────────────────────────────────
-  # Keycloak 24 — IAM, OIDC, SAML 2.0
-  # start-dev: in-memory DB, no TLS — development only
-  # Realm is auto-imported from deploy/keycloak/realm-export.json
-  # ─────────────────────────────────────────────
-  keycloak:
-    image: quay.io/keycloak/keycloak:24.0
-    command: ["start-dev", "--import-realm"]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
-      KC_DB: dev-mem
-      KC_HEALTH_ENABLED: "true"
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./deploy/keycloak:/opt/keycloak/data/import:ro
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health/ready || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 20
-      start_period: 30s   # Keycloak takes ~20s to start in dev mode
-
-  # ─────────────────────────────────────────────
   # Veylant proxy — Go application
   # ─────────────────────────────────────────────
   proxy:
@@ -101,9 +77,9 @@ services:
       VEYLANT_SERVER_ENV: "development"
       VEYLANT_DATABASE_URL: "postgres://veylant:veylant_dev@postgres:5432/veylant?sslmode=disable"
       VEYLANT_REDIS_URL: "redis://redis:6379"
-      VEYLANT_KEYCLOAK_BASE_URL: "http://keycloak:8080"
-      VEYLANT_KEYCLOAK_REALM: "veylant"
-      VEYLANT_KEYCLOAK_CLIENT_ID: "veylant-proxy"
+      # Local JWT secret — override in production: VEYLANT_AUTH_JWT_SECRET=<strong-secret>
+      VEYLANT_AUTH_JWT_SECRET: "${VEYLANT_AUTH_JWT_SECRET:-dev-jwt-secret-change-in-prod}"
+      VEYLANT_AUTH_JWT_TTL_HOURS: "24"
       VEYLANT_PII_ENABLED: "true"
       VEYLANT_PII_SERVICE_ADDR: "pii:50051"
       VEYLANT_PII_TIMEOUT_MS: "100"
@@ -155,10 +131,10 @@ services:
       PII_HTTP_PORT: "8000"
       PII_REDIS_URL: "redis://redis:6379"
       # PII_ENCRYPTION_KEY must be set to a 32-byte base64-encoded key in production.
-      # The default dev key is used if unset (NOT safe for production).
-      PII_ENCRYPTION_KEY: "${PII_ENCRYPTION_KEY:-}"
+      # Dev default = 32 zero bytes (NOT safe for production).
+      PII_ENCRYPTION_KEY: "${PII_ENCRYPTION_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}"
       PII_NER_ENABLED: "true"
-      PII_NER_CONFIDENCE: "0.85"
+      PII_NER_CONFIDENCE: "0.65"
       PII_TTL_SECONDS: "3600"
     depends_on:
       redis:
@@ -221,8 +197,8 @@ services:
       - ./web:/app
       - /app/node_modules
     environment:
-      VITE_AUTH_MODE: "dev"
-      VITE_KEYCLOAK_URL: "http://localhost:8080/realms/veylant"
+      VITE_AUTH_MODE: "email"
+      VITE_PROXY_TARGET: "http://proxy:8090"
     depends_on:
       proxy:
         condition: service_started

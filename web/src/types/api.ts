@@ -93,6 +93,41 @@ export interface ProviderStatus {
   opened_at?: string;
 }
 
+export interface ProviderConfig {
+  id: string;
+  tenant_id: string;
+  provider: "openai" | "anthropic" | "azure" | "mistral" | "ollama";
+  display_name: string;
+  api_key?: string;       // masked on read (e.g. "sk-abc123••••••••"), plaintext on write
+  base_url?: string;
+  resource_name?: string;
+  deployment_id?: string;
+  api_version?: string;
+  timeout_sec: number;
+  max_conns: number;
+  model_patterns: string[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  // enriched by list endpoint
+  state?: "closed" | "open" | "half_open";
+  failures?: number;
+}
+
+export interface CreateProviderRequest {
+  provider: "openai" | "anthropic" | "azure" | "mistral" | "ollama";
+  display_name?: string;
+  api_key?: string;
+  base_url?: string;
+  resource_name?: string;
+  deployment_id?: string;
+  api_version?: string;
+  timeout_sec?: number;
+  max_conns?: number;
+  model_patterns?: string[];
+  is_active?: boolean;
+}
+
 export interface User {
   id: string;
   tenant_id: string;

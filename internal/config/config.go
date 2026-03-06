@@ -14,7 +14,7 @@ type Config struct {
 	Server     ServerConfig     `mapstructure:"server"`
 	Database   DatabaseConfig   `mapstructure:"database"`
 	Redis      RedisConfig      `mapstructure:"redis"`
-	Keycloak   KeycloakConfig   `mapstructure:"keycloak"`
+	Auth       AuthConfig       `mapstructure:"auth"`
 	PII        PIIConfig        `mapstructure:"pii"`
 	Log        LogConfig        `mapstructure:"log"`
 	Providers  ProvidersConfig  `mapstructure:"providers"`
@@ -145,10 +145,11 @@ type RedisConfig struct {
 	URL string `mapstructure:"url"`
 }
 
-type KeycloakConfig struct {
-	BaseURL  string `mapstructure:"base_url"`
-	Realm    string `mapstructure:"realm"`
-	ClientID string `mapstructure:"client_id"`
+// AuthConfig holds local JWT authentication settings.
+// Override via VEYLANT_AUTH_JWT_SECRET and VEYLANT_AUTH_JWT_TTL_HOURS.
+type AuthConfig struct {
+	JWTSecret   string `mapstructure:"jwt_secret"`
+	JWTTTLHours int    `mapstructure:"jwt_ttl_hours"`
 }
 
 type PIIConfig struct {
@@ -186,6 +187,8 @@ func Load() (*Config, error) {
 	v.SetDefault("database.max_open_conns", 25)
 	v.SetDefault("database.max_idle_conns", 5)
 	v.SetDefault("database.migrations_path", "migrations")
+	v.SetDefault("auth.jwt_secret", "change-me-in-production-use-VEYLANT_AUTH_JWT_SECRET")
+	v.SetDefault("auth.jwt_ttl_hours", 24)
 	v.SetDefault("pii.enabled", false)
 	v.SetDefault("pii.service_addr", "localhost:50051")
 	v.SetDefault("pii.timeout_ms", 100)

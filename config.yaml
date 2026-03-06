@@ -17,10 +17,11 @@ database:
 redis:
   url: "redis://localhost:6379"
 
-keycloak:
-  base_url: "http://localhost:8080"
-  realm: "veylant"
-  client_id: "veylant-proxy"
+# Local JWT authentication (email/password — replaces Keycloak).
+# Override jwt_secret in production via VEYLANT_AUTH_JWT_SECRET.
+auth:
+  jwt_secret: "change-me-in-production-use-VEYLANT_AUTH_JWT_SECRET"
+  jwt_ttl_hours: 24
 
 pii:
   enabled: true

@@ -25,16 +25,36 @@ type modelRule struct {
 
 // defaultModelRules maps model name prefixes to provider names.
 // Rules are evaluated in order; first match wins.
+// Ollama rules cover common self-hosted model families available via `ollama pull`.
 var defaultModelRules = []modelRule{
+	// Cloud providers (matched before generic local names)
 	{"gpt-", "openai"},
 	{"o1-", "openai"},
 	{"o3-", "openai"},
 	{"claude-", "anthropic"},
-	{"mistral-", "mistral"},
+	{"mistral-", "mistral"},   // Mistral AI cloud (mistral-small, mistral-large…)
 	{"mixtral-", "mistral"},
-	{"llama", "ollama"},
-	{"phi", "ollama"},
-	{"qwen", "ollama"},
+	// Ollama / self-hosted models
+	{"llama", "ollama"},       // llama3, llama3.2, llama2…
+	{"phi", "ollama"},         // phi3, phi4, phi3.5…
+	{"qwen", "ollama"},        // qwen2, qwen2.5, qwen-72b…
+	{"gemma", "ollama"},       // gemma2, gemma3 (Google)
+	{"deepseek", "ollama"},    // deepseek-r1, deepseek-coder…
+	{"llava", "ollama"},       // llava, llava-phi3 (multimodal)
+	{"tinyllama", "ollama"},
+	{"codellama", "ollama"},
+	{"yi-", "ollama"},         // yi-coder, yi-34b…
+	{"vicuna", "ollama"},
+	{"starcoder", "ollama"},   // starcoder2…
+	{"solar", "ollama"},
+	{"falcon", "ollama"},
+	{"orca", "ollama"},        // orca-mini…
+	{"nous", "ollama"},        // nous-hermes…
+	{"hermes", "ollama"},
+	{"wizard", "ollama"},
+	{"stable", "ollama"},      // stablelm…
+	{"command-r", "ollama"},   // Cohere Command-R via Ollama
+	{"neural", "ollama"},
 }
 
 // Router implements provider.Adapter. It selects the correct upstream adapter
@@ -90,6 +110,25 @@ func NewWithEngineAndBreaker(adapters map[string]provider.Adapter, rbac *config.
 func (r *Router) WithFlagStore(fs flags.FlagStore) *Router {
 	r.flagStore = fs
 	return r
+}
+
+// UpdateAdapter registers or replaces the adapter for the given provider name.
+// This allows dynamic reloading from the database without a proxy restart.
+func (r *Router) UpdateAdapter(name string, adapter provider.Adapter) {
+	r.adapters[name] = adapter
+	r.logger.Info("provider adapter updated", zap.String("provider", name))
+}
+
+// RemoveAdapter removes the adapter for the given provider name.
+func (r *Router) RemoveAdapter(name string) {
+	delete(r.adapters, name)
+	r.logger.Info("provider adapter removed", zap.String("provider", name))
+}
+
+// AddModelRules prepends extra prefix rules (from DB provider configs).
+// Called after loading provider_configs so custom patterns take precedence.
+func (r *Router) AddModelRules(rules []modelRule) {
+	r.modelRules = append(rules, r.modelRules...)
 }
 
 // ProviderStatuses returns circuit breaker status for all known providers.

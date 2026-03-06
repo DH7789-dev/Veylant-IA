@@ -1,9 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { AuthProvider as OidcAuthProvider, useAuth as useOidcAuth } from "react-oidc-context";
 
-const AUTH_MODE = import.meta.env.VITE_AUTH_MODE ?? "dev";
-
-// ─── Shared user type ─────────────────────────────────────────────────────────
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface AuthUser {
   id: string;
@@ -13,140 +10,129 @@ export interface AuthUser {
   token: string;
 }
 
-// ─── Dev mode auth ────────────────────────────────────────────────────────────
-
-interface DevAuthContextValue {
+interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: () => void;
+  login: (email: string, password: string) => Promise<void>;
   logout: () => void;
 }
 
-const DevAuthContext = createContext<DevAuthContextValue | null>(null);
+// ─── Context ──────────────────────────────────────────────────────────────────
 
-const DEV_USER: AuthUser = {
-  id: "dev-user",
-  email: "dev@veylant.local",
-  name: "Dev Admin",
-  roles: ["admin"],
-  token: "dev-token",
-};
+const AuthContext = createContext<AuthContextValue | null>(null);
 
-function DevAuthProvider({ children }: { children: React.ReactNode }) {
+const TOKEN_KEY = "veylant_token";
+
+// Decode JWT payload (no verification — just read claims for UI).
+function decodeJWT(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const payload = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+    return JSON.parse(payload) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function userFromToken(token: string): AuthUser | null {
+  const payload = decodeJWT(token);
+  if (!payload) return null;
+
+  // Check expiry
+  const exp = payload["exp"] as number | undefined;
+  if (exp && exp * 1000 < Date.now()) {
+    localStorage.removeItem(TOKEN_KEY);
+    return null;
+  }
+
+  const roles = Array.isArray(payload["roles"])
+    ? (payload["roles"] as string[])
+    : [];
+
+  return {
+    id: (payload["sub"] as string) ?? "",
+    email: (payload["email"] as string) ?? "",
+    name: (payload["name"] as string) ?? (payload["email"] as string) ?? "",
+    roles,
+    token,
+  };
+}
+
+// ─── Provider ─────────────────────────────────────────────────────────────────
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
-    return sessionStorage.getItem("dev-authed") ? DEV_USER : null;
+    const stored = localStorage.getItem(TOKEN_KEY);
+    return stored ? userFromToken(stored) : null;
   });
+  const [isLoading, setIsLoading] = useState(false);
 
-  const login = useCallback(() => {
-    sessionStorage.setItem("dev-authed", "1");
-    setUser(DEV_USER);
+  const login = useCallback(async (email: string, password: string) => {
+    setIsLoading(true);
+    try {
+      const res = await fetch("/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const msg = (body as { error?: { message?: string } }).error?.message ?? "Identifiants invalides";
+        throw new Error(msg);
+      }
+
+      const { token } = await res.json() as { token: string };
+      localStorage.setItem(TOKEN_KEY, token);
+      const u = userFromToken(token);
+      setUser(u);
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   const logout = useCallback(() => {
-    sessionStorage.removeItem("dev-authed");
+    localStorage.removeItem(TOKEN_KEY);
     setUser(null);
   }, []);
 
+  // Auto-logout when token expires
+  useEffect(() => {
+    if (!user) return;
+    const payload = decodeJWT(user.token);
+    if (!payload) return;
+    const exp = payload["exp"] as number | undefined;
+    if (!exp) return;
+    const msUntilExpiry = exp * 1000 - Date.now();
+    if (msUntilExpiry <= 0) {
+      logout();
+      return;
+    }
+    const timer = setTimeout(logout, msUntilExpiry);
+    return () => clearTimeout(timer);
+  }, [user, logout]);
+
   return (
-    <DevAuthContext.Provider
-      value={{ user, isLoading: false, isAuthenticated: !!user, login, logout }}
+    <AuthContext.Provider
+      value={{ user, isLoading, isAuthenticated: !!user, login, logout }}
     >
       {children}
-    </DevAuthContext.Provider>
+    </AuthContext.Provider>
   );
 }
 
-// ─── OIDC mode adapter ────────────────────────────────────────────────────────
+// ─── Hook ─────────────────────────────────────────────────────────────────────
 
-interface UnifiedAuthContextValue {
-  user: AuthUser | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
-  login: () => void;
-  logout: () => void;
-}
-
-const UnifiedAuthContext = createContext<UnifiedAuthContextValue | null>(null);
-
-function OidcAdapter({ children }: { children: React.ReactNode }) {
-  const auth = useOidcAuth();
-
-  const user: AuthUser | null = auth.user
-    ? {
-        id: auth.user.profile.sub,
-        email: auth.user.profile.email ?? "",
-        name: auth.user.profile.name ?? auth.user.profile.email ?? "",
-        roles: (auth.user.profile as Record<string, unknown>)["realm_access"]
-          ? ((auth.user.profile as Record<string, unknown>)["realm_access"] as { roles: string[] }).roles
-          : [],
-        token: auth.user.access_token,
-      }
-    : null;
-
-  return (
-    <UnifiedAuthContext.Provider
-      value={{
-        user,
-        isLoading: auth.isLoading,
-        isAuthenticated: auth.isAuthenticated,
-        login: () => void auth.signinRedirect(),
-        logout: () => void auth.signoutRedirect(),
-      }}
-    >
-      {children}
-    </UnifiedAuthContext.Provider>
-  );
-}
-
-// ─── Public hook ──────────────────────────────────────────────────────────────
-
-export function useAuth(): UnifiedAuthContextValue {
-  if (AUTH_MODE === "dev") {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const ctx = useContext(DevAuthContext);
-    if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
-    return ctx;
-  }
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const ctx = useContext(UnifiedAuthContext);
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
   return ctx;
 }
 
-// ─── Root AuthProvider ────────────────────────────────────────────────────────
+// ─── Token accessor (for API client outside React tree) ───────────────────────
 
-const oidcConfig = {
-  authority: import.meta.env.VITE_KEYCLOAK_URL ?? "http://localhost:8080/realms/veylant",
-  client_id: "veylant-dashboard",
-  redirect_uri: `${window.location.origin}/callback`,
-  scope: "openid profile email",
-  onSigninCallback: () => {
-    window.history.replaceState({}, document.title, window.location.pathname);
-  },
-};
-
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  if (AUTH_MODE === "dev") {
-    return <DevAuthProvider>{children}</DevAuthProvider>;
-  }
-
-  return (
-    <OidcAuthProvider {...oidcConfig}>
-      <OidcAdapter>
-        <UnifiedAuthContext.Consumer>
-          {(ctx) =>
-            ctx ? (
-              <UnifiedAuthContext.Provider value={ctx}>{children}</UnifiedAuthContext.Provider>
-            ) : null
-          }
-        </UnifiedAuthContext.Consumer>
-      </OidcAdapter>
-    </OidcAuthProvider>
-  );
-}
-
-// Token accessor for API client (outside React tree)
 let _getToken: (() => string | null) | null = null;
 
 export function setTokenAccessor(fn: () => string | null) {
@@ -154,10 +140,14 @@ export function setTokenAccessor(fn: () => string | null) {
 }
 
 export function getToken(): string | null {
-  return _getToken ? _getToken() : null;
+  // Try module-level accessor first, then localStorage directly
+  if (_getToken) return _getToken();
+  const stored = localStorage.getItem(TOKEN_KEY);
+  if (!stored) return null;
+  const u = userFromToken(stored);
+  return u?.token ?? null;
 }
 
-// Hook to register token accessor in context
 export function useRegisterTokenAccessor() {
   const auth = useAuth();
   useEffect(() => {

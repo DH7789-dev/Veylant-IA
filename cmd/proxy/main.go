@@ -20,6 +20,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // register pgx driver
 
 	"github.com/veylant/ia-gateway/internal/admin"
+	"github.com/veylant/ia-gateway/internal/auth"
 	"github.com/veylant/ia-gateway/internal/auditlog"
 	"github.com/veylant/ia-gateway/internal/circuitbreaker"
 	"github.com/veylant/ia-gateway/internal/compliance"
@@ -52,21 +53,10 @@ func main() {
 	logger := buildLogger(cfg.Log.Level, cfg.Log.Format)
 	defer logger.Sync() //nolint:errcheck
 
-	// ── JWT / OIDC verifier ───────────────────────────────────────────────────
-	issuerURL := fmt.Sprintf("%s/realms/%s", cfg.Keycloak.BaseURL, cfg.Keycloak.Realm)
-	logger.Info("initialising OIDC verifier", zap.String("issuer", issuerURL))
-
+	// ── Local JWT verifier (email/password auth — replaces Keycloak OIDC) ────
 	ctx := context.Background()
-	oidcVerifier, err := middleware.NewOIDCVerifier(ctx, issuerURL, cfg.Keycloak.ClientID)
-	if err != nil {
-		if cfg.Server.Env == "development" {
-			logger.Warn("OIDC verifier unavailable — JWT auth will reject all requests",
-				zap.Error(err))
-			oidcVerifier = nil
-		} else {
-			logger.Fatal("failed to initialise OIDC verifier", zap.Error(err))
-		}
-	}
+	jwtVerifier := auth.NewLocalJWTVerifier(cfg.Auth.JWTSecret)
+	logger.Info("local JWT verifier initialised")
 
 	// ── LLM provider adapters ─────────────────────────────────────────────────
 	adapters := map[string]provider.Adapter{}
@@ -199,6 +189,11 @@ func main() {
 		logger.Warn("VEYLANT_CRYPTO_AES_KEY_BASE64 not set — prompt encryption disabled")
 	}
 
+	// ── Load provider configs from DB (supplements static config-based adapters) ─
+	if db != nil {
+		loadProvidersFromDB(ctx, db, providerRouter, encryptor, logger)
+	}
+
 	// ── ClickHouse audit logger (optional) ────────────────────────────────────
 	var auditLogger auditlog.Logger
 	if cfg.ClickHouse.DSN != "" {
@@ -298,23 +293,13 @@ func main() {
 		r.Get(cfg.Metrics.Path, promhttp.Handler().ServeHTTP)
 	}
 
+	// Public login endpoint — must be registered before the auth middleware below.
+	loginHandler := auth.NewLoginHandler(db, cfg.Auth.JWTSecret, cfg.Auth.JWTTTLHours, logger)
+	r.Post("/v1/auth/login", loginHandler.ServeHTTP)
+
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(middleware.CORS(cfg.Server.AllowedOrigins))
-		var authMW func(http.Handler) http.Handler
-		if oidcVerifier != nil {
-			authMW = middleware.Auth(oidcVerifier)
-		} else {
-			authMW = middleware.Auth(&middleware.MockVerifier{
-				Claims: &middleware.UserClaims{
-					UserID:   "dev-user",
-					TenantID: "00000000-0000-0000-0000-000000000001",
-					Email:    "dev@veylant.local",
-					Roles:    []string{"admin"},
-				},
-			})
-			logger.Warn("running in DEV mode — JWT validation is DISABLED")
-		}
-		r.Use(authMW)
+		r.Use(middleware.Auth(jwtVerifier))
 		r.Use(middleware.RateLimit(rateLimiter))
 		r.Post("/chat/completions", proxyHandler.ServeHTTP)
 
@@ -340,8 +325,8 @@ func main() {
 					logger,
 				)
 			}
-			// Wire db, router, rate limiter, and feature flags (Sprint 8 + Sprint 10 + Sprint 11).
-			adminHandler.WithDB(db).WithRouter(providerRouter).WithRateLimiter(rateLimiter).WithFlagStore(flagStore)
+			// Wire db, router, rate limiter, feature flags, and encryptor.
+			adminHandler.WithDB(db).WithRouter(providerRouter).WithRateLimiter(rateLimiter).WithFlagStore(flagStore).WithEncryptor(encryptor)
 			r.Route("/admin", adminHandler.Routes)
 		}
 
@@ -375,7 +360,7 @@ func main() {
 			zap.String("addr", addr),
 			zap.String("env", cfg.Server.Env),
 			zap.Bool("metrics", cfg.Metrics.Enabled),
-			zap.String("oidc_issuer", issuerURL),
+			zap.String("auth", "local-jwt"),
 			zap.Bool("audit_logging", auditLogger != nil),
 			zap.Bool("encryption", encryptor != nil),
 		)
@@ -400,6 +385,61 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("server stopped cleanly")
+}
+
+// loadProvidersFromDB reads active provider_configs from the database and
+// registers/updates adapters on the router. Called once at startup so DB-saved
+// configs take precedence over (or extend) the static config.yaml ones.
+func loadProvidersFromDB(ctx context.Context, db *sql.DB, providerRouter *router.Router, enc *crypto.Encryptor, logger *zap.Logger) {
+	rows, err := db.QueryContext(ctx,
+		`SELECT provider, api_key_enc, base_url, resource_name, deployment_id,
+		        api_version, timeout_sec, max_conns, model_patterns
+		 FROM provider_configs WHERE is_active = TRUE`)
+	if err != nil {
+		logger.Warn("failed to load provider configs from DB", zap.Error(err))
+		return
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		var (
+			prov, apiKeyEnc, baseURL, resourceName, deploymentID, apiVersion string
+			timeoutSec, maxConns                                              int
+			patternsRaw                                                       string
+		)
+		if err := rows.Scan(&prov, &apiKeyEnc, &baseURL, &resourceName,
+			&deploymentID, &apiVersion, &timeoutSec, &maxConns, &patternsRaw); err != nil {
+			logger.Warn("failed to scan provider config row", zap.Error(err))
+			continue
+		}
+
+		// Decrypt API key
+		apiKey := apiKeyEnc
+		if enc != nil && apiKeyEnc != "" {
+			if dec, decErr := enc.Decrypt(apiKeyEnc); decErr == nil {
+				apiKey = dec
+			}
+		}
+
+		cfg := &admin.ProviderConfig{
+			Provider:     prov,
+			BaseURL:      baseURL,
+			ResourceName: resourceName,
+			DeploymentID: deploymentID,
+			APIVersion:   apiVersion,
+			TimeoutSec:   timeoutSec,
+			MaxConns:     maxConns,
+		}
+		adapter := admin.BuildProviderAdapter(cfg, apiKey)
+		if adapter != nil {
+			providerRouter.UpdateAdapter(prov, adapter)
+			count++
+		}
+	}
+	if count > 0 {
+		logger.Info("provider configs loaded from DB", zap.Int("count", count))
+	}
 }
 
 func buildLogger(level, format string) *zap.Logger {

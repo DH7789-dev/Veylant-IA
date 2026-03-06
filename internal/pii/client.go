@@ -101,7 +101,7 @@ func (c *Client) Detect(
 		RequestId: requestID,
 		Options: &piiv1.PiiOptions{
 			EnableNer:           enableNER,
-			ConfidenceThreshold: 0.85,
+			ConfidenceThreshold: 0.65,
 			ZeroRetention:       zeroRetention,
 		},
 	})
