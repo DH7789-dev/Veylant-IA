@@ -11,19 +11,38 @@ import (
 // Values are loaded from config.yaml then overridden by env vars prefixed with VEYLANT_.
 // Example: VEYLANT_SERVER_PORT=9090 overrides server.port.
 type Config struct {
-	Server     ServerConfig     `mapstructure:"server"`
-	Database   DatabaseConfig   `mapstructure:"database"`
-	Redis      RedisConfig      `mapstructure:"redis"`
-	Auth       AuthConfig       `mapstructure:"auth"`
-	PII        PIIConfig        `mapstructure:"pii"`
-	Log        LogConfig        `mapstructure:"log"`
-	Providers  ProvidersConfig  `mapstructure:"providers"`
-	RBAC       RBACConfig       `mapstructure:"rbac"`
-	Metrics    MetricsConfig    `mapstructure:"metrics"`
-	Routing    RoutingConfig    `mapstructure:"routing"`
-	ClickHouse ClickHouseConfig `mapstructure:"clickhouse"`
-	Crypto     CryptoConfig     `mapstructure:"crypto"`
-	RateLimit  RateLimitConfig  `mapstructure:"rate_limit"`
+	Server        ServerConfig        `mapstructure:"server"`
+	Database      DatabaseConfig      `mapstructure:"database"`
+	Redis         RedisConfig         `mapstructure:"redis"`
+	Auth          AuthConfig          `mapstructure:"auth"`
+	PII           PIIConfig           `mapstructure:"pii"`
+	Log           LogConfig           `mapstructure:"log"`
+	Providers     ProvidersConfig     `mapstructure:"providers"`
+	RBAC          RBACConfig          `mapstructure:"rbac"`
+	Metrics       MetricsConfig       `mapstructure:"metrics"`
+	Routing       RoutingConfig       `mapstructure:"routing"`
+	ClickHouse    ClickHouseConfig    `mapstructure:"clickhouse"`
+	Crypto        CryptoConfig        `mapstructure:"crypto"`
+	RateLimit     RateLimitConfig     `mapstructure:"rate_limit"`
+	Notifications NotificationsConfig `mapstructure:"notifications"`
+}
+
+// NotificationsConfig holds outbound notification settings.
+type NotificationsConfig struct {
+	SMTP SMTPConfig `mapstructure:"smtp"`
+}
+
+// SMTPConfig holds SMTP relay settings for email notifications.
+// Sensitive fields (Password) should be provided via env vars:
+//
+//	VEYLANT_NOTIFICATIONS_SMTP_PASSWORD=<value>
+type SMTPConfig struct {
+	Host     string `mapstructure:"host"`
+	Port     int    `mapstructure:"port"`
+	Username string `mapstructure:"username"`
+	Password string `mapstructure:"password"`
+	From     string `mapstructure:"from"`
+	FromName string `mapstructure:"from_name"`
 }
 
 // RateLimitConfig holds default rate limiting parameters applied to all tenants
@@ -222,6 +241,9 @@ func Load() (*Config, error) {
 	v.SetDefault("rate_limit.default_tenant_burst", 200)
 	v.SetDefault("rate_limit.default_user_rpm", 100)
 	v.SetDefault("rate_limit.default_user_burst", 20)
+	v.SetDefault("notifications.smtp.port", 587)
+	v.SetDefault("notifications.smtp.from", "noreply@veylant.ai")
+	v.SetDefault("notifications.smtp.from_name", "Veylant IA")
 
 	if err := v.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {

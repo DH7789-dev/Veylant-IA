@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { ShieldAlert, Download } from "lucide-react";
 import {
   BarChart,
@@ -47,7 +47,8 @@ const PERIOD_OPTIONS = [
 
 function getPeriodStart(days: number): string {
   const d = new Date();
-  d.setDate(d.getDate() - days);
+  d.setUTCDate(d.getUTCDate() - days);
+  d.setUTCHours(0, 0, 0, 0); // Round to start of UTC day — stable queryKey, better caching
   return d.toISOString();
 }
 
@@ -96,12 +97,25 @@ function exportCSV(entries: AuditEntry[]) {
 
 export function SecurityPage() {
   const [period, setPeriod] = useState("30");
-  const start = getPeriodStart(parseInt(period, 10));
+  // Memoised so queryKey stays stable across re-renders for the same period.
+  const start = useMemo(() => getPeriodStart(parseInt(period, 10)), [period]);
 
-  const { data, isLoading } = useAuditLogs({ start, limit: 500 }, 60_000);
+  const { data, isLoading, error } = useAuditLogs({ start, limit: 500 }, 60_000);
 
   const entries = data?.data ?? [];
   const blockedEntries = entries.filter((e) => e.status !== "ok");
+
+  if (error) {
+    return (
+      <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-6 text-center">
+        <ShieldAlert className="h-8 w-8 text-destructive mx-auto mb-2" />
+        <p className="text-sm font-medium text-destructive">Impossible de charger les logs de sécurité</p>
+        <p className="text-xs text-muted-foreground mt-1">
+          {error instanceof Error ? error.message : "Erreur inconnue"}
+        </p>
+      </div>
+    );
+  }
   const chartData = buildSensitivityChart(entries);
   const topUsers = buildTopUsers(entries);
 

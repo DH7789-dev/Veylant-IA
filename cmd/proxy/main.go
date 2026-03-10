@@ -30,6 +30,7 @@ import (
 	"github.com/veylant/ia-gateway/internal/health"
 	"github.com/veylant/ia-gateway/internal/metrics"
 	"github.com/veylant/ia-gateway/internal/middleware"
+	"github.com/veylant/ia-gateway/internal/notifications"
 	"github.com/veylant/ia-gateway/internal/pii"
 	"github.com/veylant/ia-gateway/internal/provider"
 	"github.com/veylant/ia-gateway/internal/provider/anthropic"
@@ -225,6 +226,13 @@ func main() {
 		logger.Warn("clickhouse.dsn not set — audit logging disabled")
 	}
 
+	// In development, fall back to in-memory audit logger so the admin API
+	// returns data instead of 501 when ClickHouse is not running.
+	if auditLogger == nil && cfg.Server.Env == "development" {
+		auditLogger = auditlog.NewMemLogger()
+		logger.Warn("audit logging: using in-memory fallback — data not persisted across restarts")
+	}
+
 	// ── Feature flag store (E4-12 zero-retention + future flags + E11-07) ──────
 	var flagStore flags.FlagStore
 	if db != nil {
@@ -236,6 +244,31 @@ func main() {
 	}
 	// Wire flag store into the provider router so it can check routing_enabled (E11-07).
 	providerRouter.WithFlagStore(flagStore)
+
+	// ── Email notifications (Mailtrap / any SMTP relay) ───────────────────────
+	var notifHandler *notifications.Handler
+	if cfg.Notifications.SMTP.Host != "" && cfg.Notifications.SMTP.Username != "" {
+		mailer, mailerErr := notifications.New(notifications.Config{
+			Host:     cfg.Notifications.SMTP.Host,
+			Port:     cfg.Notifications.SMTP.Port,
+			Username: cfg.Notifications.SMTP.Username,
+			Password: cfg.Notifications.SMTP.Password,
+			From:     cfg.Notifications.SMTP.From,
+			FromName: cfg.Notifications.SMTP.FromName,
+		})
+		if mailerErr != nil {
+			logger.Warn("email notifications disabled — invalid SMTP config", zap.Error(mailerErr))
+		} else {
+			notifHandler = notifications.NewHandler(mailer, logger)
+			logger.Info("email notifications enabled",
+				zap.String("smtp_host", cfg.Notifications.SMTP.Host),
+				zap.Int("smtp_port", cfg.Notifications.SMTP.Port),
+				zap.String("from", cfg.Notifications.SMTP.From),
+			)
+		}
+	} else {
+		logger.Warn("email notifications disabled — notifications.smtp.host or username not set")
+	}
 
 	// ── Proxy handler ─────────────────────────────────────────────────────────
 	proxyHandler := proxy.NewWithAudit(providerRouter, logger, piiClient, auditLogger, encryptor).
@@ -307,6 +340,11 @@ func main() {
 			r.Use(middleware.RateLimit(rateLimiter))
 
 			r.Post("/chat/completions", proxyHandler.ServeHTTP)
+
+			// Email notification delivery — called by the frontend when a budget threshold is crossed.
+			if notifHandler != nil {
+				r.Post("/notifications/send", notifHandler.ServeHTTP)
+			}
 
 			// PII analyze endpoint for Playground (E8-11, Sprint 8).
 			piiAnalyzeHandler := pii.NewAnalyzeHandler(piiClient, logger)

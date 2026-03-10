@@ -1,6 +1,7 @@
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+import { NotificationWatcher } from "./NotificationWatcher";
 import { useRegisterTokenAccessor } from "@/auth/AuthProvider";
 
 export function AppLayout() {
@@ -12,6 +13,8 @@ export function AppLayout() {
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <Header />
         <main className="flex-1 overflow-y-auto p-6">
+          {/* Invisible watcher: polls costs every 30 s and generates notifications */}
+          <NotificationWatcher />
           <Outlet />
         </main>
       </div>

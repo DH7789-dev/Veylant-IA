@@ -9,28 +9,28 @@ import "time"
 // prompt_anonymized is stored encrypted (AES-256-GCM) and is never
 // returned to API callers.
 type AuditEntry struct {
-	RequestID        string
-	TenantID         string
-	UserID           string
-	Timestamp        time.Time
-	ModelRequested   string
-	ModelUsed        string
-	Provider         string
-	Department       string
-	UserRole         string
-	PromptHash       string // hex SHA-256 of the original (pre-PII) prompt
-	ResponseHash     string // hex SHA-256 of the response content
-	PromptAnonymized string // AES-256-GCM base64-encoded anonymized prompt
-	SensitivityLevel string // "none"|"low"|"medium"|"high"|"critical"
-	TokenInput       int
-	TokenOutput      int
-	TokenTotal       int
-	CostUSD          float64
-	LatencyMs        int
-	Status           string // "ok"|"error"
-	ErrorType        string
-	PIIEntityCount   int
-	Stream           bool
+	RequestID        string    `json:"request_id"`
+	TenantID         string    `json:"tenant_id"`
+	UserID           string    `json:"user_id"`
+	Timestamp        time.Time `json:"timestamp"`
+	ModelRequested   string    `json:"model_requested"`
+	ModelUsed        string    `json:"model_used"`
+	Provider         string    `json:"provider"`
+	Department       string    `json:"department"`
+	UserRole         string    `json:"user_role"`
+	PromptHash       string    `json:"prompt_hash"`
+	ResponseHash     string    `json:"response_hash"`
+	PromptAnonymized string    `json:"-"` // AES-256-GCM base64-encoded anonymized prompt — never returned to API callers
+	SensitivityLevel string    `json:"sensitivity_level"` // "none"|"low"|"medium"|"high"|"critical"
+	TokenInput       int       `json:"token_input"`
+	TokenOutput      int       `json:"token_output"`
+	TokenTotal       int       `json:"token_total"`
+	CostUSD          float64   `json:"cost_usd"`
+	LatencyMs        int       `json:"latency_ms"`
+	Status           string    `json:"status"` // "ok"|"error"
+	ErrorType        string    `json:"error_type"`
+	PIIEntityCount   int       `json:"pii_entity_count"`
+	Stream           bool      `json:"stream"`
 }
 
 // AuditQuery filters audit log entries for the GET /v1/admin/logs endpoint.
@@ -47,8 +47,8 @@ type AuditQuery struct {
 
 // AuditResult is the paginated response for AuditQuery.
 type AuditResult struct {
-	Data  []AuditEntry
-	Total int
+	Data  []AuditEntry `json:"data"`
+	Total int          `json:"total"`
 }
 
 // CostQuery filters cost aggregation for the GET /v1/admin/costs endpoint.
@@ -61,13 +61,13 @@ type CostQuery struct {
 
 // CostSummary is one row in a cost aggregation result.
 type CostSummary struct {
-	Key          string
-	TotalTokens  int
-	TotalCostUSD float64
-	RequestCount int
+	Key          string  `json:"key"`
+	TotalTokens  int     `json:"total_tokens"`
+	TotalCostUSD float64 `json:"total_cost_usd"`
+	RequestCount int     `json:"request_count"`
 }
 
 // CostResult is the response for CostQuery.
 type CostResult struct {
-	Data []CostSummary
+	Data []CostSummary `json:"data"`
 }

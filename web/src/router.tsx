@@ -13,6 +13,7 @@ import { PlaygroundPage } from "@/pages/PlaygroundPage";
 import { SecurityPage } from "@/pages/SecurityPage";
 import { CostsPage } from "@/pages/CostsPage";
 import { CompliancePage } from "@/pages/CompliancePage";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
 // Documentation site
@@ -77,6 +78,7 @@ export const router = createBrowserRouter([
       { path: "alerts", element: <AlertsPage /> },
       { path: "logs", element: <LogsPage /> },
       { path: "compliance", element: <CompliancePage /> },
+      { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

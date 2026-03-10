@@ -10,9 +10,9 @@ export function OverviewPage() {
   const { data: requestCount, isLoading: logsLoading, dataUpdatedAt } = useRequestCount();
   const { data: costData, isLoading: costsLoading } = useCosts({}, 30_000);
 
-  const totalCost = costData?.data.reduce((sum, c) => sum + c.total_cost_usd, 0) ?? 0;
-  const totalTokens = costData?.data.reduce((sum, c) => sum + c.total_tokens, 0) ?? 0;
-  const requestCountByProvider = costData?.data.length ?? 0;
+  const totalCost = costData?.data?.reduce((sum, c) => sum + c.total_cost_usd, 0) ?? 0;
+  const totalTokens = costData?.data?.reduce((sum, c) => sum + c.total_tokens, 0) ?? 0;
+  const requestCountByProvider = costData?.data?.length ?? 0;
 
   const lastUpdated = dataUpdatedAt
     ? format(new Date(dataUpdatedAt), "HH:mm:ss", { locale: fr })
@@ -41,7 +41,7 @@ export function OverviewPage() {
         />
         <KpiCard
           title="Coût total (USD)"
-          value={`$${totalCost.toFixed(4)}`}
+          value={`$${totalCost.toFixed(6)}`}
           subtitle="Toutes périodes confondues"
           icon={DollarSign}
           isLoading={costsLoading}
@@ -66,7 +66,7 @@ export function OverviewPage() {
       <VolumeChart />
 
       {/* Cost by provider */}
-      {costData && costData.data.length > 0 && (
+      {(costData?.data?.length ?? 0) > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded-lg border bg-card p-4">
             <h3 className="text-sm font-semibold mb-3">Coûts par fournisseur</h3>
@@ -78,7 +78,7 @@ export function OverviewPage() {
                     <span className="text-muted-foreground">
                       {c.request_count.toLocaleString("fr-FR")} req
                     </span>
-                    <span className="font-medium">${c.total_cost_usd.toFixed(4)}</span>
+                    <span className="font-medium">${c.total_cost_usd.toFixed(6)}</span>
                   </div>
                 </div>
               ))}

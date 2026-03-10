@@ -114,3 +114,16 @@ rate_limit:
   default_tenant_burst: 200
   default_user_rpm: 100
   default_user_burst: 20
+
+# Email notifications via SMTP (Mailtrap sandbox).
+# Override password in production: VEYLANT_NOTIFICATIONS_SMTP_PASSWORD=<full_password>
+# Full password visible in Mailtrap dashboard → Sending → SMTP Settings → Show credentials.
+notifications:
+  smtp:
+    host: "sandbox.smtp.mailtrap.io"
+    port: 587
+    username: "2597bd31d265eb"
+    # Mailtrap password — replace ****3c89 with the full value from the dashboard.
+    password: "cd126234193c89"
+    from: "noreply@veylant.ai"
+    from_name: "Veylant IA"

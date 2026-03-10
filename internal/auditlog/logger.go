@@ -52,7 +52,7 @@ func (m *MemLogger) Query(_ context.Context, q AuditQuery) (*AuditResult, error)
 	}
 	minLevel := sensitivityOrder[q.MinSensitivity]
 
-	var filtered []AuditEntry
+	filtered := make([]AuditEntry, 0)
 	for _, e := range m.entries {
 		if e.TenantID != q.TenantID {
 			continue
@@ -81,7 +81,7 @@ func (m *MemLogger) Query(_ context.Context, q AuditQuery) (*AuditResult, error)
 	if q.Offset < len(filtered) {
 		filtered = filtered[q.Offset:]
 	} else {
-		filtered = nil
+		filtered = make([]AuditEntry, 0)
 	}
 	limit := q.Limit
 	if limit <= 0 || limit > 200 {
@@ -133,7 +133,7 @@ func (m *MemLogger) QueryCosts(_ context.Context, q CostQuery) (*CostResult, err
 		totals[key].count++
 	}
 
-	var data []CostSummary
+	data := make([]CostSummary, 0)
 	for k, v := range totals {
 		data = append(data, CostSummary{
 			Key:          k,
