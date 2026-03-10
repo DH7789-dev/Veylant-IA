@@ -293,53 +293,59 @@ func main() {
 		r.Get(cfg.Metrics.Path, promhttp.Handler().ServeHTTP)
 	}
 
-	// Public login endpoint — must be registered before the auth middleware below.
 	loginHandler := auth.NewLoginHandler(db, cfg.Auth.JWTSecret, cfg.Auth.JWTTTLHours, logger)
-	r.Post("/v1/auth/login", loginHandler.ServeHTTP)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(middleware.CORS(cfg.Server.AllowedOrigins))
-		r.Use(middleware.Auth(jwtVerifier))
-		r.Use(middleware.RateLimit(rateLimiter))
-		r.Post("/chat/completions", proxyHandler.ServeHTTP)
 
-		// PII analyze endpoint for Playground (E8-11, Sprint 8).
-		piiAnalyzeHandler := pii.NewAnalyzeHandler(piiClient, logger)
-		r.Post("/pii/analyze", piiAnalyzeHandler.ServeHTTP)
+		// Public — CORS applied, no auth required.
+		r.Post("/auth/login", loginHandler.ServeHTTP)
 
-		// Admin API — routing policies + audit logs (Sprint 5 + Sprint 6)
-		// + user management + provider status (Sprint 8).
-		if routingEngine != nil {
-			var adminHandler *admin.Handler
-			if auditLogger != nil {
-				adminHandler = admin.NewWithAudit(
-					routing.NewPgStore(db, logger),
-					routingEngine.Cache(),
-					auditLogger,
-					logger,
-				)
-			} else {
-				adminHandler = admin.New(
-					routing.NewPgStore(db, logger),
-					routingEngine.Cache(),
-					logger,
-				)
+		// Protected — JWT auth + tenant rate limit.
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.Auth(jwtVerifier))
+			r.Use(middleware.RateLimit(rateLimiter))
+
+			r.Post("/chat/completions", proxyHandler.ServeHTTP)
+
+			// PII analyze endpoint for Playground (E8-11, Sprint 8).
+			piiAnalyzeHandler := pii.NewAnalyzeHandler(piiClient, logger)
+			r.Post("/pii/analyze", piiAnalyzeHandler.ServeHTTP)
+
+			// Admin API — routing policies + audit logs (Sprint 5 + Sprint 6)
+			// + user management + provider status (Sprint 8).
+			if routingEngine != nil {
+				var adminHandler *admin.Handler
+				if auditLogger != nil {
+					adminHandler = admin.NewWithAudit(
+						routing.NewPgStore(db, logger),
+						routingEngine.Cache(),
+						auditLogger,
+						logger,
+					)
+				} else {
+					adminHandler = admin.New(
+						routing.NewPgStore(db, logger),
+						routingEngine.Cache(),
+						logger,
+					)
+				}
+				// Wire db, router, rate limiter, feature flags, and encryptor.
+				adminHandler.WithDB(db).WithRouter(providerRouter).WithRateLimiter(rateLimiter).WithFlagStore(flagStore).WithEncryptor(encryptor)
+				r.Route("/admin", adminHandler.Routes)
 			}
-			// Wire db, router, rate limiter, feature flags, and encryptor.
-			adminHandler.WithDB(db).WithRouter(providerRouter).WithRateLimiter(rateLimiter).WithFlagStore(flagStore).WithEncryptor(encryptor)
-			r.Route("/admin", adminHandler.Routes)
-		}
 
-		// Compliance module — GDPR Art. 30 registry + AI Act classification + PDF reports (Sprint 9).
-		if db != nil {
-			compStore := compliance.NewPgStore(db, logger)
-			compHandler := compliance.New(compStore, logger).
-				WithAudit(auditLogger).
-				WithDB(db).
-				WithTenantName(cfg.Server.TenantName)
-			r.Route("/admin/compliance", compHandler.Routes)
-			logger.Info("compliance module started")
-		}
+			// Compliance module — GDPR Art. 30 registry + AI Act classification + PDF reports (Sprint 9).
+			if db != nil {
+				compStore := compliance.NewPgStore(db, logger)
+				compHandler := compliance.New(compStore, logger).
+					WithAudit(auditLogger).
+					WithDB(db).
+					WithTenantName(cfg.Server.TenantName)
+				r.Route("/admin/compliance", compHandler.Routes)
+				logger.Info("compliance module started")
+			}
+		})
 	})
 
 	// ── HTTP server ───────────────────────────────────────────────────────────

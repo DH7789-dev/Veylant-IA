@@ -70,7 +70,7 @@ func (h *LoginHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var u userInfo
 	var passwordHash string
 	err := h.db.QueryRowContext(r.Context(),
-		`SELECT id, tenant_id, email, email, role, COALESCE(department,''), password_hash
+		`SELECT id, tenant_id, email, COALESCE(name,''), role, COALESCE(department,''), password_hash
 		 FROM users
 		 WHERE email = $1 AND is_active = TRUE
 		 LIMIT 1`,
