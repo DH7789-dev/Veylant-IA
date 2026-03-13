@@ -1,4 +1,4 @@
-# Go
+# ─── Go ───────────────────────────────────────────────────────────────────────
 bin/
 *.exe
 *.exe~
@@ -9,15 +9,13 @@ bin/
 *.out
 coverage.out
 coverage.html
-
-# Vendor
-vendor/
-
-# Go workspace
+coverage_internal.out
+coverage/
 go.work
 go.work.sum
+vendor/
 
-# Python
+# ─── Python ───────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
 *$py.class
@@ -25,20 +23,27 @@ __pycache__/
 .venv/
 venv/
 env/
-dist/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
 htmlcov/
+.ruff_cache/
 
-# Node / Frontend
+# ─── Node / Frontend ──────────────────────────────────────────────────────────
 node_modules/
 .next/
 out/
 dist/
 *.local
+web/dist/
+web/.vite/
 
-# Environment & secrets
+# ─── web-public (standalone public site — has its own build/deploy) ───────────
+web-public/
+
+# ─── Secrets & config ─────────────────────────────────────────────────────────
+# Real config lives in config.yaml — use config.yaml.example as the template
+config.yaml
 .env
 .env.*
 !.env.example
@@ -49,31 +54,37 @@ dist/
 secrets/
 vault-tokens/
 
-# Docker
-.docker/
+# ─── Generated proto stubs (regenerated via `make proto`) ─────────────────────
+gen/
+services/pii/gen/
 
-# Terraform
+# ─── Terraform state ──────────────────────────────────────────────────────────
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfplan
 .terraform.lock.hcl
 
-# IDE
+# ─── Docker ───────────────────────────────────────────────────────────────────
+.docker/
+
+# ─── Logs & temp ──────────────────────────────────────────────────────────────
+*.log
+logs/
+tmp/
+*.tmp
+
+# ─── Test / scratch files ─────────────────────────────────────────────────────
+test_smtp.go
+
+# ─── IDE ──────────────────────────────────────────────────────────────────────
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
 .DS_Store
+Thumbs.db
 
-# Generated proto stubs
-gen/
-services/pii/gen/
-
-# Logs
-*.log
-logs/
-
-# Coverage reports
-coverage/
+# ─── Compiled proxy binary ────────────────────────────────────────────────────
+proxy
