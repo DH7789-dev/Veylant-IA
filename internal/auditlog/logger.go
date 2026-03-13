@@ -84,8 +84,10 @@ func (m *MemLogger) Query(_ context.Context, q AuditQuery) (*AuditResult, error)
 		filtered = make([]AuditEntry, 0)
 	}
 	limit := q.Limit
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 {
 		limit = 50
+	} else if limit > 10000 {
+		limit = 10000
 	}
 	if len(filtered) > limit {
 		filtered = filtered[:limit]

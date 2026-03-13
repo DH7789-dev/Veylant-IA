@@ -334,12 +334,12 @@ func main() {
 		// Public — CORS applied, no auth required.
 		r.Post("/auth/login", loginHandler.ServeHTTP)
 
-		// Protected — JWT auth + tenant rate limit.
+		// Protected — JWT auth required for all routes below.
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.Auth(jwtVerifier))
-			r.Use(middleware.RateLimit(rateLimiter))
 
-			r.Post("/chat/completions", proxyHandler.ServeHTTP)
+			// Rate limit applied only to the LLM proxy — not to admin/dashboard API calls.
+			r.With(middleware.RateLimit(rateLimiter)).Post("/chat/completions", proxyHandler.ServeHTTP)
 
 			// Email notification delivery — called by the frontend when a budget threshold is crossed.
 			if notifHandler != nil {

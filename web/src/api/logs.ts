@@ -21,11 +21,14 @@ function buildQueryString(params: Record<string, string | number | undefined>): 
 }
 
 export function useAuditLogs(params: AuditQueryParams = {}, refetchInterval?: number) {
+  // Use the serialized query string as the key — stable across re-renders as long
+  // as the param values don't change (avoids a new request on every millisecond).
   const qs = buildQueryString(params as Record<string, string | number | undefined>);
   return useQuery({
-    queryKey: ["logs", params],
+    queryKey: ["logs", qs],
     queryFn: () => apiFetch<AuditResult>(`/v1/admin/logs${qs}`),
     refetchInterval,
+    staleTime: 30_000, // don't refetch if data is less than 30s old
   });
 }
 
@@ -35,6 +38,7 @@ export function useRequestCount() {
     queryKey: ["logs", "count"],
     queryFn: () => apiFetch<AuditResult>("/v1/admin/logs?limit=1&offset=0"),
     select: (d) => d.total,
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
   });
 }

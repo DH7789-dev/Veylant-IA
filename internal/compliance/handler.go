@@ -245,6 +245,14 @@ func (h *Handler) updateEntry(w http.ResponseWriter, r *http.Request) {
 		req.Processors = []string{}
 	}
 
+	// Fetch existing entry to preserve AI Act classification (risk_level + ai_act_answers).
+	// Without this, every Registre edit would null out a previously saved classification.
+	existing, fetchErr := h.store.Get(r.Context(), id, tenantID)
+	if fetchErr != nil {
+		writeStoreError(w, fetchErr)
+		return
+	}
+
 	entry := ProcessingEntry{
 		ID:               id,
 		TenantID:         tenantID,
@@ -258,6 +266,8 @@ func (h *Handler) updateEntry(w http.ResponseWriter, r *http.Request) {
 		SecurityMeasures: req.SecurityMeasures,
 		ControllerName:   req.ControllerName,
 		IsActive:         true,
+		RiskLevel:        existing.RiskLevel,
+		AiActAnswers:     existing.AiActAnswers,
 	}
 	updated, err := h.store.Update(r.Context(), entry)
 	if err != nil {
@@ -455,11 +465,22 @@ func (h *Handler) gdprErase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetUser := chi.URLParam(r, "user_id")
-	reason := r.URL.Query().Get("reason")
 	requestedBy := userFrom(r)
+
+	// reason is sent as JSON body by the frontend; fall back to query param for API clients.
+	var reason string
+	var bodyReq struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&bodyReq); err == nil && bodyReq.Reason != "" {
+		reason = bodyReq.Reason
+	} else {
+		reason = r.URL.Query().Get("reason")
+	}
 
 	// Soft-delete user in users table
 	recordsDeleted := 0
+	erasureID := ""
 	if h.db != nil {
 		res, err := h.db.ExecContext(r.Context(),
 			`UPDATE users SET is_active=FALSE, updated_at=NOW() WHERE email=$1 AND tenant_id=$2`,
@@ -472,12 +493,12 @@ func (h *Handler) gdprErase(w http.ResponseWriter, r *http.Request) {
 			recordsDeleted = int(n)
 		}
 
-		// Log erasure (immutable)
-		_, logErr := h.db.ExecContext(r.Context(),
+		// Log erasure (immutable) — read back generated UUID for the response.
+		logErr := h.db.QueryRowContext(r.Context(),
 			`INSERT INTO gdpr_erasure_log (tenant_id, target_user, requested_by, reason, records_deleted)
-			 VALUES ($1, $2, $3, $4, $5)`,
+			 VALUES ($1, $2, $3, $4, $5) RETURNING id`,
 			tenantID, targetUser, requestedBy, reason, recordsDeleted,
-		)
+		).Scan(&erasureID)
 		if logErr != nil {
 			h.logger.Error("GDPR erase: failed to write erasure log", zap.Error(logErr))
 		}
@@ -490,6 +511,7 @@ func (h *Handler) gdprErase(w http.ResponseWriter, r *http.Request) {
 	)
 
 	writeJSON(w, http.StatusOK, ErasureRecord{
+		ID:             erasureID,
 		TenantID:       tenantID,
 		TargetUser:     targetUser,
 		RequestedBy:    requestedBy,
@@ -519,13 +541,26 @@ func (h *Handler) exportLogsCSV(w http.ResponseWriter, r *http.Request) {
 		Provider: r.URL.Query().Get("provider"),
 		Limit:    10000,
 	}
+	// Accept both RFC3339 (API clients) and date-only YYYY-MM-DD (HTML date input from frontend).
+	parseDate := func(s string) time.Time {
+		for _, layout := range []string{time.RFC3339, "2006-01-02"} {
+			if t, err := time.Parse(layout, s); err == nil {
+				return t
+			}
+		}
+		return time.Time{}
+	}
 	if s := r.URL.Query().Get("start"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if t := parseDate(s); !t.IsZero() {
 			q.StartTime = t
 		}
 	}
 	if s := r.URL.Query().Get("end"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if t := parseDate(s); !t.IsZero() {
+			// For date-only end, include the full day (end at 23:59:59).
+			if len(s) == 10 {
+				t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			}
 			q.EndTime = t
 		}
 	}

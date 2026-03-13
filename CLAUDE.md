@@ -36,6 +36,7 @@ Go Proxy [cmd/proxy] — chi router, zap logger, viper config
   ├── internal/proxy/        Core request handler (PII → upstream → audit → response)
   ├── internal/apierror/     OpenAI-format error helpers (WriteError, WriteErrorWithRequestID)
   ├── internal/health/       /healthz, /docs, /playground, /playground/analyze handlers
+  ├── internal/notifications/ SMTP email notifications — budget alert emails (POST /v1/notifications/send)
   └── internal/config/       Viper-based config loader (VEYLANT_* env var overrides)
         │ gRPC (<2ms) to localhost:50051
 PII Detection Service [services/pii] — FastAPI + grpc.aio
@@ -136,7 +137,19 @@ pytest services/pii/tests/test_file.py::test_function
 
 **Provider configs:** LLM provider API keys are stored encrypted (AES-256-GCM) in the `provider_configs` table (migration 000011). CRUD via `GET|POST /v1/admin/providers`, `PUT|DELETE|POST-test /v1/admin/providers/{id}`. Adapters hot-reload on save/update without proxy restart (`router.UpdateAdapter()` / `RemoveAdapter()`).
 
+**Email notifications:** Budget alert emails via SMTP. Configured with `notifications.smtp.host/port/username/password/from/from_name`. Endpoint `POST /v1/notifications/send` (JWT required) — called by the frontend when a budget threshold is crossed. Disabled gracefully if SMTP config is absent. Email body is French HTML.
+
 **`admin.Handler` builder pattern:** The handler is wired via method chaining — `adminHandler.WithDB(db).WithRouter(providerRouter).WithRateLimiter(rateLimiter).WithFlagStore(flagStore).WithEncryptor(encryptor)`. All `With*` methods are optional; missing dependencies disable their feature.
+
+**`compliance.Handler` builder pattern:** `compliance.New(compStore, logger).WithAudit(auditLogger).WithDB(db).WithTenantName(cfg.Server.TenantName)`. `WithAudit` is required for GDPR access/erase and CSV export; `WithDB` is required for Art.17 erasure log; `WithTenantName` sets the name shown in PDF headers (config key: `server.tenant_name`). PDF reports use the `go-pdf/fpdf` library. Compliance endpoints are mounted at `/v1/admin/compliance/`:
+- `GET/POST /entries`, `GET/PUT/DELETE /entries/{id}` — GDPR Art.30 processing registry
+- `POST /entries/{id}/classify` — AI Act risk classification (answers map → `ScoreRisk()`)
+- `GET /report/article30`, `GET /report/aiact`, `GET /dpia/{id}` — PDF reports (`?format=json` returns JSON instead)
+- `GET /gdpr/access/{user_id}` — GDPR Art.15 (returns audit log for that user)
+- `DELETE /gdpr/erase/{user_id}` — GDPR Art.17 soft-delete (`users.is_active=FALSE`); logged to `gdpr_erasure_log` table
+- `GET /export/logs` — CSV export (up to 10,000 rows)
+
+**Audit log date filtering:** The `GET /v1/admin/logs` and `/export/logs` endpoints accept both `RFC3339Nano` (JavaScript `toISOString()` format, e.g. `2026-03-10T11:30:00.000Z`) and `RFC3339` for `start`/`end` query params. The export endpoint additionally accepts `YYYY-MM-DD` date-only strings (date input HTML element); when end is date-only, the full day (23:59:59) is included automatically.
 
 **Tools required:** `buf` (`brew install buf`), `golang-migrate` (`brew install golang-migrate`), `golangci-lint`, Python 3.12, `black`, `ruff`.
 

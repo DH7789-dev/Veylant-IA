@@ -12,8 +12,7 @@ export function QuickStartPage() {
 
       <Callout type="info" title="Prerequisites">
         You need <strong>Docker 24+</strong> and <strong>Docker Compose v2</strong> installed.
-        Clone the repository and ensure ports 8090, 8080, 5432, 6379, 8123, 3000, and 3001 are
-        free.
+        Clone the repository and ensure ports 8090, 5432, 6379, 8123, 3000, and 3001 are free.
       </Callout>
 
       <h2 id="step-1-clone">Step 1 — Clone the repository</h2>
@@ -34,15 +33,18 @@ cd ia-gateway`}
 
 # Edit .env and set:
 OPENAI_API_KEY=sk-...
-# Optional:
-ANTHROPIC_API_KEY=sk-ant-...`}
+# Optional additional providers:
+ANTHROPIC_API_KEY=sk-ant-...
+# JWT secret for auth (change in production):
+VEYLANT_AUTH_JWT_SECRET=change-me-min-32-chars-dev-only`}
       />
 
-      <Callout type="tip" title="Development mode">
+      <Callout type="tip" title="Development mode graceful degradation">
         In <code>server.env=development</code> (the default), all external services degrade
-        gracefully. Keycloak is bypassed (mock JWT), PostgreSQL failures disable routing, ClickHouse
-        failures disable audit logs. This means you can start the proxy even if some services
-        haven't fully initialized yet.
+        gracefully: PostgreSQL failures disable routing rules, ClickHouse failures fall back to an
+        in-memory audit log (data not persisted), and PII failures are silently skipped if{" "}
+        <code>pii.fail_open=true</code>. The proxy stays up even if some services haven't
+        initialized yet.
       </Callout>
 
       <h2 id="step-3-start">Step 3 — Start the stack</h2>
@@ -54,18 +56,19 @@ ANTHROPIC_API_KEY=sk-ant-...`}
 docker compose up --build`}
       />
       <p>
-        This starts 9 services: PostgreSQL, Redis, ClickHouse, Keycloak, the Go proxy, PII
-        detection service, Prometheus, Grafana, and the React dashboard.
+        This starts 8 services: PostgreSQL, Redis, ClickHouse, the Go proxy, PII detection
+        service, Prometheus, Grafana, and the React dashboard.
       </p>
       <p>
-        Wait for the proxy to print <code>server listening on :8090</code>. First startup takes
-        ~2 minutes while Keycloak initializes and database migrations run.
+        Wait for the proxy to print{" "}
+        <code>Veylant IA proxy started addr=:8090</code>. First startup takes ~60 seconds while
+        PostgreSQL runs migrations.
       </p>
 
       <h2 id="step-4-verify">Step 4 — Verify the stack</h2>
       <CodeBlock
         language="bash"
-        code={`# Health check
+        code={`# Health check — no auth required
 curl http://localhost:8090/healthz
 # {"status":"ok","version":"1.0.0"}`}
       />
@@ -82,12 +85,12 @@ curl http://localhost:8090/healthz
           <tbody>
             {[
               { service: "AI Proxy", url: "http://localhost:8090", creds: "—" },
-              { service: "React Dashboard", url: "http://localhost:3000", creds: "dev mode (no auth)" },
-              { service: "Keycloak Admin", url: "http://localhost:8080", creds: "admin / admin" },
+              { service: "React Dashboard", url: "http://localhost:3000", creds: "admin@veylant.dev / admin123" },
+              { service: "Documentation", url: "http://localhost:3000/docs", creds: "— (public)" },
+              { service: "API Playground", url: "http://localhost:8090/playground", creds: "— (public)" },
+              { service: "OpenAPI Docs", url: "http://localhost:8090/docs", creds: "— (public)" },
               { service: "Grafana", url: "http://localhost:3001", creds: "admin / admin" },
               { service: "Prometheus", url: "http://localhost:9090", creds: "—" },
-              { service: "API Docs", url: "http://localhost:8090/docs", creds: "—" },
-              { service: "Playground", url: "http://localhost:8090/playground", creds: "—" },
             ].map((row) => (
               <tr key={row.service} className="border-b last:border-0">
                 <td className="px-4 py-2.5 font-medium">{row.service}</td>
@@ -101,62 +104,87 @@ curl http://localhost:8090/healthz
         </table>
       </div>
 
-      <h2 id="step-5-first-call">Step 5 — Make your first AI call</h2>
+      <h2 id="step-5-first-call">Step 5 — Authenticate and make your first AI call</h2>
       <p>
-        In development mode, the proxy uses a mock JWT verifier. Pass any Bearer token and the
-        request will be authenticated as <code>admin@veylant.dev</code>.
+        Log in to get a JWT token, then use it as a Bearer token on all <code>/v1/*</code>{" "}
+        requests.
       </p>
       <CodeBlock
         language="bash"
-        code={`curl http://localhost:8090/v1/chat/completions \\
-  -H "Authorization: Bearer dev-token" \\
+        code={`# Step 5a — Login to get a JWT token
+TOKEN=$(curl -s -X POST http://localhost:8090/v1/auth/login \\
+  -H "Content-Type: application/json" \\
+  -d '{"email":"admin@veylant.dev","password":"admin123"}' | jq -r '.token')
+
+echo "Token: $TOKEN"
+
+# Step 5b — Make your first AI call
+curl http://localhost:8090/v1/chat/completions \\
+  -H "Authorization: Bearer $TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "model": "gpt-4o",
-    "messages": [{"role": "user", "content": "Hello, Veylant!"}]
+    "model": "gpt-4o-mini",
+    "messages": [{"role": "user", "content": "Bonjour depuis Veylant IA !"}]
   }'`}
       />
 
-      <p>Or use the OpenAI Python SDK with a changed base URL:</p>
+      <p>Or use the OpenAI Python SDK by simply changing the base URL:</p>
       <CodeBlock
         language="python"
-        code={`from openai import OpenAI
+        code={`import httpx
+from openai import OpenAI
 
+# Step 1: obtain a token
+token = httpx.post("http://localhost:8090/v1/auth/login", json={
+    "email": "admin@veylant.dev",
+    "password": "admin123",
+}).json()["token"]
+
+# Step 2: use the OpenAI SDK with Veylant as the base URL
 client = OpenAI(
     base_url="http://localhost:8090/v1",
-    api_key="dev-token",  # any string in dev mode
+    api_key=token,          # Veylant uses JWT, not an API key
 )
 
 response = client.chat.completions.create(
-    model="gpt-4o",
-    messages=[{"role": "user", "content": "Hello, Veylant!"}],
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Résume ce contrat en 3 points."}],
 )
 print(response.choices[0].message.content)`}
       />
 
+      <Callout type="tip" title="Drop-in replacement for any OpenAI SDK">
+        Veylant IA is 100% OpenAI-API compatible. Point any existing SDK (Python, Node.js, Go,
+        Rust…) to <code>http://localhost:8090/v1</code> and pass the JWT as the API key.
+      </Callout>
+
       <h2 id="step-6-dashboard">Step 6 — Explore the dashboard</h2>
       <p>
-        Open <code>http://localhost:3000</code> to see the React dashboard. In development mode,
-        you're automatically logged in as <code>Dev Admin</code>. You'll see:
+        Open <code>http://localhost:3000</code> and log in with{" "}
+        <code>admin@veylant.dev / admin123</code>. You'll find:
       </p>
       <ul>
         <li>
-          <strong>Overview</strong> — request counts, costs, and tokens consumed
+          <strong>Vue d'ensemble</strong> — request counts, costs, tokens consumed, volume chart
+          (7d/30d)
         </li>
         <li>
           <strong>Playground IA</strong> — test prompts with live PII detection visualization
         </li>
         <li>
-          <strong>Policies</strong> — create and manage routing rules
+          <strong>Politiques</strong> — create and manage routing rules
         </li>
         <li>
-          <strong>Compliance</strong> — GDPR Article 30 registry and AI Act questionnaire
+          <strong>Conformité</strong> — GDPR Article 30 registry and EU AI Act questionnaire
+        </li>
+        <li>
+          <strong>Fournisseurs</strong> — configure LLM providers with encrypted API key storage
         </li>
       </ul>
 
       <Callout type="tip" title="Next: Configure a routing rule">
-        Try creating a routing rule in the dashboard that sends all requests from the{" "}
-        <code>legal</code> department to Anthropic instead of OpenAI. See{" "}
+        Try creating a routing rule that sends all requests from the <code>Legal</code> department
+        to Anthropic instead of OpenAI. See{" "}
         <a href="/docs/guides/routing">Routing Rules Engine</a> for the full guide.
       </Callout>
 

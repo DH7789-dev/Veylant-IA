@@ -342,13 +342,23 @@ func (h *Handler) getLogs(w http.ResponseWriter, r *http.Request) {
 		Limit:          parseIntParam(r, "limit", 50),
 		Offset:         parseIntParam(r, "offset", 0),
 	}
+	// Accept both RFC3339Nano (JavaScript toISOString: "2026-03-10T11:30:00.000Z")
+	// and RFC3339 (API clients without sub-second precision).
+	parseTime := func(s string) time.Time {
+		for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+			if t, err := time.Parse(layout, s); err == nil {
+				return t
+			}
+		}
+		return time.Time{}
+	}
 	if s := r.URL.Query().Get("start"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if t := parseTime(s); !t.IsZero() {
 			q.StartTime = t
 		}
 	}
 	if s := r.URL.Query().Get("end"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if t := parseTime(s); !t.IsZero() {
 			q.EndTime = t
 		}
 	}
@@ -379,13 +389,21 @@ func (h *Handler) getCosts(w http.ResponseWriter, r *http.Request) {
 		TenantID: tenantID,
 		GroupBy:  r.URL.Query().Get("group_by"),
 	}
+	parseTime := func(s string) time.Time {
+		for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+			if t, err := time.Parse(layout, s); err == nil {
+				return t
+			}
+		}
+		return time.Time{}
+	}
 	if s := r.URL.Query().Get("start"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if t := parseTime(s); !t.IsZero() {
 			q.StartTime = t
 		}
 	}
 	if s := r.URL.Query().Get("end"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if t := parseTime(s); !t.IsZero() {
 			q.EndTime = t
 		}
 	}

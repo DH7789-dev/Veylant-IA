@@ -8,7 +8,7 @@ import { fr } from "date-fns/locale";
 
 export function OverviewPage() {
   const { data: requestCount, isLoading: logsLoading, dataUpdatedAt } = useRequestCount();
-  const { data: costData, isLoading: costsLoading } = useCosts({}, 30_000);
+  const { data: costData, isLoading: costsLoading } = useCosts({}, 60_000);
 
   const totalCost = costData?.data?.reduce((sum, c) => sum + c.total_cost_usd, 0) ?? 0;
   const totalTokens = costData?.data?.reduce((sum, c) => sum + c.total_tokens, 0) ?? 0;

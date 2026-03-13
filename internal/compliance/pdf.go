@@ -191,13 +191,14 @@ func GenerateArticle30(entries []ProcessingEntry, tenantName string, w io.Writer
 		}
 	}
 	if len(allProcessors) == 0 {
-		allProcessors["OpenAI (GPT-4o)"] = true
-		allProcessors["Anthropic (Claude)"] = true
-	}
-	for proc := range allProcessors {
-		setFont(pdf, "", 9, colBlack)
-		pdf.CellFormat(5, 6, "•", "", 0, "L", false, 0, "")
-		pdf.CellFormat(0, 6, proc+" — fournisseur LLM (sous-traitant au sens de l'Art. 28 RGPD)", "", 1, "L", false, 0, "")
+		setFont(pdf, "I", 9, colGray)
+		pdf.CellFormat(0, 6, "Aucun sous-traitant déclaré.", "", 1, "L", false, 0, "")
+	} else {
+		for proc := range allProcessors {
+			setFont(pdf, "", 9, colBlack)
+			pdf.CellFormat(5, 6, "•", "", 0, "L", false, 0, "")
+			pdf.CellFormat(0, 6, proc+" — fournisseur LLM (sous-traitant au sens de l'Art. 28 RGPD)", "", 1, "L", false, 0, "")
+		}
 	}
 
 	// Section 4 — Durées de conservation
