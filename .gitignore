@@ -88,3 +88,6 @@ Thumbs.db
 
 # ─── Compiled proxy binary ────────────────────────────────────────────────────
 proxy
+
+# ─── Claude Code instructions (internal dev tooling) ──────────────────────────
+CLAUDE.md
